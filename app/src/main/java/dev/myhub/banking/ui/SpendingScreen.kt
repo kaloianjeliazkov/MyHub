@@ -18,6 +18,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,6 +64,8 @@ fun SpendingScreen(onBack: () -> Unit, vm: SpendingViewModel = viewModel()) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var expanded by remember { mutableStateOf<Category?>(null) }
+    var byShop by rememberSaveable { mutableStateOf(false) }
+    var openShop by remember { mutableStateOf<String?>(null) }
     var selected by remember { mutableStateOf<StoredTx?>(null) }
     var picking by remember { mutableStateOf(false) }
     var quickPick by remember { mutableStateOf<StoredTx?>(null) }
@@ -149,8 +152,31 @@ fun SpendingScreen(onBack: () -> Unit, vm: SpendingViewModel = viewModel()) {
                 }
                 else -> {
                     item { TotalsCard(ui) }
+                    item {
+                        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                            SegmentedButton(
+                                selected = !byShop, onClick = { byShop = false },
+                                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                            ) { Text("By category") }
+                            SegmentedButton(
+                                selected = byShop, onClick = { byShop = true },
+                                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                            ) { Text("By shop") }
+                        }
+                    }
                     if (ui.rows.isEmpty()) item { Text("No spending in this month.", style = MaterialTheme.typography.bodyMedium) }
-                    items(ui.rows, key = { "s-" + it.category.name }) { row ->
+                    if (byShop) {
+                        items(ui.shops, key = { "shop-" + it.key }) { shop ->
+                            ShopBlock(
+                                shop = shop,
+                                ui = ui,
+                                rank = ui.shops.indexOf(shop) + 1,
+                                open = openShop == shop.key,
+                                onToggle = { openShop = if (openShop == shop.key) null else shop.key },
+                                onTxClick = { selected = it },
+                            )
+                        }
+                    } else items(ui.rows, key = { "s-" + it.category.name }) { row ->
                         CategoryBlock(row, ui, expanded == row.category, showShare = true,
                             onToggle = { expanded = if (expanded == row.category) null else row.category },
                             onTxClick = { selected = it },
@@ -340,6 +366,53 @@ private fun MerchantRow(
     if (open) {
         Column(Modifier.padding(start = 12.dp)) {
             txs.sortedByDescending { it.date }.forEach { tx -> TxRow(tx, ui, onTxClick) }
+        }
+    }
+}
+
+@Composable
+private fun ShopBlock(
+    shop: ShopRow,
+    ui: SpendingUi,
+    rank: Int,
+    open: Boolean,
+    onToggle: () -> Unit,
+    onTxClick: (StoredTx) -> Unit,
+) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.clickable(onClick = onToggle).padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "$rank",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.width(28.dp),
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(shop.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(shop.category.color()))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "${shop.category.label} · ${shop.txs.size}× · ${(shop.share * 100).toInt()}%",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Text(formatMoney(shop.total, ui.currency), fontWeight = FontWeight.SemiBold)
+            }
+            Spacer(Modifier.height(8.dp))
+            LinearProgressIndicator(
+                progress = { shop.share },
+                color = shop.category.color(),
+                modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
+            )
+        }
+        if (open) {
+            HorizontalDivider()
+            shop.txs.sortedByDescending { it.date }.forEach { tx -> TxRow(tx, ui, onTxClick) }
         }
     }
 }

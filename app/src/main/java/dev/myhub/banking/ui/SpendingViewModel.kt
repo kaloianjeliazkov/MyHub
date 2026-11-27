@@ -31,6 +31,15 @@ data class CategoryRow(
     val txs: List<StoredTx>,
 )
 
+data class ShopRow(
+    val key: String,
+    val title: String,
+    val category: Category,
+    val total: BigDecimal,
+    val share: Float,
+    val txs: List<StoredTx>,
+)
+
 data class SpendingUi(
     val loaded: Boolean = false,
     val connected: Boolean = false,
@@ -40,6 +49,8 @@ data class SpendingUi(
     val spent: BigDecimal = BigDecimal.ZERO,
     val income: BigDecimal = BigDecimal.ZERO,
     val rows: List<CategoryRow> = emptyList(),
+    /** Same spending, grouped by shop instead of category (biggest first). */
+    val shops: List<ShopRow> = emptyList(),
     /** Income and (when not counted) transfers, shown under the spending list. */
     val extraRows: List<CategoryRow> = emptyList(),
     val accountLabels: Map<String, String> = emptyMap(),
@@ -110,6 +121,20 @@ class SpendingViewModel : ViewModel() {
                 }
                 .sortedByDescending { it.total }
 
+            val shops = spendTx.groupBy { Categorizer.merchantKey(it.first) }
+                .map { (key, list) ->
+                    val total = list.sumOf { it.first.amount.toBigDecimal().abs() }
+                    ShopRow(
+                        key = key,
+                        title = Categorizer.title(list.first().first),
+                        category = list.groupingBy { it.second }.eachCount().maxByOrNull { it.value }?.key ?: Category.OTHER,
+                        total = total,
+                        share = if (spent.signum() == 0) 0f else total.toFloat() / spent.toFloat(),
+                        txs = list.map { it.first },
+                    )
+                }
+                .sortedByDescending { it.total }
+
             val incomeTx = withCat.filter { (tx, cat) -> !tx.amount.startsWith("-") && cat != Category.TRANSFERS }.map { it.first }
             val income = incomeTx.sumOf { it.amount.toBigDecimal() }
             val transferTx = withCat.filter { it.second == Category.TRANSFERS }.map { it.first }
@@ -133,6 +158,7 @@ class SpendingViewModel : ViewModel() {
                 spent = spent,
                 income = income,
                 rows = rows,
+                shops = shops,
                 extraRows = extra,
                 accountLabels = labels,
                 accountOptions = options,
