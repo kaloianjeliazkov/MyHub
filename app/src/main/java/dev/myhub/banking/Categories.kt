@@ -69,6 +69,7 @@ object Categorizer {
     }
 
     fun categorize(tx: StoredTx, overrides: Map<String, String>): Category {
+        if (isLoanPayment(tx)) return Category.LOANS
         overrideFor(tx, overrides)?.let { return it }
 
         val text = listOfNotNull(merchantName(tx), tx.counterparty, tx.description, tx.bankCode).joinToString(" ").uppercase()
@@ -105,7 +106,8 @@ object Categorizer {
         val own = ownIbans.map { it.replace(" ", "").uppercase() }.toSet()
         val transferIds = HashSet<String>()
 
-        val candidates = txs.filterNot { isCardPayment(it) } // card payments never count as transfers
+        // card payments and loan payments never count as transfers
+        val candidates = txs.filterNot { isCardPayment(it) || isLoanPayment(it) }
         for (tx in candidates) {
             val iban = tx.counterpartyIban?.replace(" ", "")?.uppercase()
             if (iban != null && iban in own) transferIds += tx.id
@@ -132,8 +134,12 @@ object Categorizer {
         }
 
         return txs.associate { tx ->
-            val overridden = overrideFor(tx, overrides)
-            tx.id to (overridden ?: if (tx.id in transferIds) Category.TRANSFERS else categorize(tx, emptyMap()))
+            val cat = when {
+                isLoanPayment(tx) -> Category.LOANS
+                else -> overrideFor(tx, overrides)
+                    ?: if (tx.id in transferIds) Category.TRANSFERS else categorize(tx, emptyMap())
+            }
+            tx.id to cat
         }
     }
 
@@ -143,6 +149,18 @@ object Categorizer {
     fun isCardPayment(tx: StoredTx): Boolean =
         !tx.mcc.isNullOrBlank() ||
             CARD_HINT.containsMatchIn(listOfNotNull(tx.bankCode, tx.description).joinToString(" ").uppercase())
+
+    /** Loan / credit payments. These win over remembered choices and transfer matching. */
+    fun isLoanPayment(tx: StoredTx): Boolean {
+        val text = listOfNotNull(merchantName(tx), tx.counterparty, tx.description, tx.bankCode, tx.note)
+            .joinToString(" ").uppercase()
+        return LOAN_WORDS.any { text.contains(it) }
+    }
+
+    private val LOAN_WORDS = listOf(
+        "КРЕДИТ", "ПОГАСЯВАНЕ", "ГЛАВНИЦА", "ЛИХВА", "ДОПЪЛНИТЕЛНО ПЛАЩАНЕ", "ВНОСКА ПО", "ЛИЗИНГ", "ИПОТЕК",
+        "LOAN", "REPAYMENT", "INSTALMENT", "INSTALLMENT", "LEASING", "MORTGAGE",
+    )
 
     private val TRANSFER_PATTERNS: List<Regex> by lazy {
         TRANSFER_WORDS.map { w -> Regex("(^|[^\\p{L}\\p{N}])" + Regex.escape(w) + "($|[^\\p{L}\\p{N}])") }

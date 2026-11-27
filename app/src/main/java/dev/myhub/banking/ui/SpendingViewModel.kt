@@ -135,7 +135,10 @@ class SpendingViewModel : ViewModel() {
                 }
                 .sortedByDescending { it.total }
 
-            val incomeTx = withCat.filter { (tx, cat) -> !tx.amount.startsWith("-") && cat != Category.TRANSFERS }.map { it.first }
+            // money "in" on a loan account is the repayment arriving there, not income
+            val incomeTx = withCat.filter { (tx, cat) ->
+                !tx.amount.startsWith("-") && cat != Category.TRANSFERS && cat != Category.LOANS
+            }.map { it.first }
             val income = incomeTx.sumOf { it.amount.toBigDecimal() }
             val transferTx = withCat.filter { it.second == Category.TRANSFERS }.map { it.first }
             val byAccount = if (selectedAccount != null) emptyList() else spendTx
