@@ -230,7 +230,8 @@ class BankingRepository(private val context: Context) {
                 val from = if (latest == null) limit else {
                     val monthStart = today.withDayOfMonth(1)
                     val sinceLatest = LocalDate.parse(latest).minusDays(7)
-                    maxOf(limit, minOf(monthStart, sinceLatest))
+                    val earlier = if (sinceLatest.isBefore(monthStart)) sinceLatest else monthStart
+                    if (earlier.isBefore(limit)) limit else earlier
                 }
                 val strategy = "default"
                 suspend fun download(dateFrom: LocalDate, strat: String): List<StoredTx> {
