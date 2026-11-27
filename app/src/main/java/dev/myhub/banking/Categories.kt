@@ -160,7 +160,7 @@ object Categorizer {
     private val KEYWORDS: List<Pair<Category, List<String>>> = listOf(
         // first, so loan repayments never end up as "Sent to people"
         Category.LOANS to listOf(
-            "КРЕДИТ", "ПОГАСЯВАНЕ", "ВНОСКА ПО", "ВНОСКА КРЕДИТ", "ЛИЗИНГ", "LOAN", "REPAYMENT",
+            "КРЕДИТ", "ПОГАСЯВАНЕ", "ГЛАВНИЦА", "ЛИХВА", "ДОПЪЛНИТЕЛНО ПЛАЩАНЕ", "ВНОСКА ПО", "ВНОСКА КРЕДИТ", "ЛИЗИНГ", "LOAN", "REPAYMENT",
             "INSTALMENT", "INSTALLMENT", "LEASING", "CREDIT REPAYMENT", "CREDIT INSTAL", "MORTGAGE", "ИПОТЕК",
         ),
         Category.DELIVERY to listOf("GLOVO", "WOLT", "FOODPANDA", "TAKEAWAY", "BOLT FOOD", "DONE BG", "UBER EATS"),
