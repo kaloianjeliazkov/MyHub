@@ -175,7 +175,8 @@ class BankingRepository(private val context: Context) {
             )
         }
         refreshBalances()
-        syncTransactions(force = true)
+        // Right after logging in, banks allow a longer look back: ask once for 6 months.
+        syncTransactions(force = true, extendedSession = session.sessionId)
     }
 
     // ---------- balances ----------
@@ -220,7 +221,7 @@ class BankingRepository(private val context: Context) {
      * current month is re-fetched (pending items change). History older than that is kept.
      * Background syncs are throttled to roughly twice a day to stay under PSD2 limits.
      */
-    suspend fun syncTransactions(force: Boolean = false): Boolean = txLock.withLock {
+    suspend fun syncTransactions(force: Boolean = false, extendedSession: String? = null): Boolean = txLock.withLock {
         val s = current()
         if (!s.isConnected) return false
         val now = System.currentTimeMillis()
@@ -229,6 +230,7 @@ class BankingRepository(private val context: Context) {
         val api = try { api() } catch (e: Exception) { return false }
 
         var ok = true
+        val historyUpdates = mutableMapOf<String, String>()
         for (conn in s.connections) for (acc in conn.accounts) {
             try {
                 val latest = if (fullResync) null else transactions.latestDate(acc.key)
@@ -237,7 +239,8 @@ class BankingRepository(private val context: Context) {
                 // a break). Never more than 90 days back. Older transactions stay stored.
                 val today = LocalDate.now()
                 val limit = today.minusDays(89)
-                val from = if (latest == null) limit else {
+                val extended = conn.sessionId == extendedSession
+                val from = if (extended) today.minusMonths(6) else if (latest == null) limit else {
                     val monthStart = today.withDayOfMonth(1)
                     val sinceLatest = LocalDate.parse(latest).minusDays(7)
                     val earlier = if (sinceLatest.isBefore(monthStart)) sinceLatest else monthStart
@@ -256,13 +259,25 @@ class BankingRepository(private val context: Context) {
                     } while (key != null && pages < 40)
                     return out
                 }
-                val fetched = download(from, strategy)
+                var usedFrom = from
+                val fetched = try {
+                    download(from, strategy)
+                } catch (e: EnableBankingException) {
+                    // Bank refused 6 months: fall back to the usual 90 days.
+                    if (extended && e.code in 400..499) { usedFrom = limit; download(limit, strategy) } else throw e
+                }
                 // Only the downloaded period is replaced; everything older is kept as history.
-                transactions.replaceFrom(acc.key, from.toString(), fetched)
+                transactions.replaceFrom(acc.key, usedFrom.toString(), fetched)
+                historyUpdates[acc.key] = usedFrom.toString()
             } catch (e: Exception) {
                 ok = false
                 update { st -> st.copy(lastError = "Transactions (${acc.bank}): ${friendly(e)}") }
             }
+        }
+        if (historyUpdates.isNotEmpty()) update { st ->
+            st.copy(historyFrom = st.historyFrom + historyUpdates.mapValues { (k, v) ->
+                st.historyFrom[k]?.takeIf { it < v } ?: v
+            })
         }
         if (ok) update { it.copy(lastTxSync = now, txSchema = TX_SCHEMA) }
         ok

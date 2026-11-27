@@ -202,6 +202,8 @@ data class BankingState(
     /** Accounts (by key) you've unticked for the widget. */
     val widgetHiddenKeys: Set<String> = emptySet(),
     val widgetShowTotal: Boolean = true,
+    /** Earliest date we've downloaded per account (account key -> yyyy-MM-dd), to flag partial months. */
+    val historyFrom: Map<String, String> = emptyMap(),
     /** CSRF-style state we sent to /auth and expect back in the callback */
     val pendingAuthState: String? = null,
     val pendingBank: AspspRef? = null,

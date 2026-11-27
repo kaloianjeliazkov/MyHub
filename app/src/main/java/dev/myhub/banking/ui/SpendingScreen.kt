@@ -239,6 +239,13 @@ private fun TotalsCard(ui: SpendingUi) {
                 "Income ${formatMoney(ui.income, ui.currency)}  ·  Net ${formatMoney(ui.income - ui.spent, ui.currency)}",
                 style = MaterialTheme.typography.bodyMedium,
             )
+            if (ui.historyNotes.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Text("⚠ Incomplete month", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
+                ui.historyNotes.forEach {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+            }
             if (ui.byAccount.size > 1) {
                 Spacer(Modifier.height(10.dp))
                 ui.byAccount.forEach { (key, amount) ->

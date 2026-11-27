@@ -66,6 +66,8 @@ data class SpendingUi(
     val overrides: Map<String, String> = emptyMap(),
     /** transaction id -> category (computed over all history so transfer pairs are found) */
     val categories: Map<String, Category> = emptyMap(),
+    /** e.g. "UBB · Current: data from 30 Aug" when this month is only partly downloaded */
+    val historyNotes: List<String> = emptyList(),
 )
 
 class SpendingViewModel : ViewModel() {
@@ -145,6 +147,17 @@ class SpendingViewModel : ViewModel() {
                 .groupBy({ it.first.accountKey }, { it.first.amount.toBigDecimal().abs() })
                 .map { (k, v) -> k to v.fold(BigDecimal.ZERO, BigDecimal::add) }
                 .sortedByDescending { it.second }
+            val monthStart = m.atDay(1).toString()
+            val monthEnd = m.atEndOfMonth().toString()
+            val dayFmt = java.time.format.DateTimeFormatter.ofPattern("d MMM")
+            val notes = (if (selectedAccount != null) listOf(selectedAccount) else st.allAccounts.map { it.key })
+                .mapNotNull { k ->
+                    val start = st.historyFrom[k] ?: return@mapNotNull null
+                    if (start <= monthStart) return@mapNotNull null
+                    val name = labels[k] ?: k.substringBefore('|')
+                    val day = runCatching { java.time.LocalDate.parse(start).format(dayFmt) }.getOrDefault(start)
+                    if (start > monthEnd) "$name: no data for this month (starts $day)" else "$name: data from $day"
+                }
             val extra = buildList {
                 if (incomeTx.isNotEmpty()) add(CategoryRow(Category.INCOME, income, 0f, incomeTx))
                 if (!st.countTransfersAsSpending && transferTx.isNotEmpty()) {
@@ -172,6 +185,7 @@ class SpendingViewModel : ViewModel() {
                 hasAnyTransactions = all.isNotEmpty(),
                 overrides = st.categoryOverrides,
                 categories = categories,
+                historyNotes = notes,
             )
         }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, SpendingUi())
 
