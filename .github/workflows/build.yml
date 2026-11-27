@@ -1,0 +1,48 @@
+name: Build & release APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.MYHUB_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::Secret MYHUB_KEYSTORE_B64 is missing. Without it the APK can't update the app on your phone."
+            exit 1
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/myhub.keystore"
+          echo "MYHUB_KEYSTORE=$RUNNER_TEMP/myhub.keystore" >> "$GITHUB_ENV"
+
+      - name: Build APK
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
+          mkdir -p out
+          cp app/build/outputs/apk/debug/app-debug.apk "out/MyHub-0.4.${{ github.run_number }}.apk"
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.4.${{ github.run_number }}
+          name: MyHub 0.4.${{ github.run_number }}
+          body: ${{ github.event.head_commit.message }}
+          files: out/*.apk

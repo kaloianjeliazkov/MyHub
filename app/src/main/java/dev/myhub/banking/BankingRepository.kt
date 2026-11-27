@@ -1,0 +1,349 @@
+package dev.myhub.banking
+
+import android.content.Context
+import android.net.Uri
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import dev.myhub.widget.BalanceWidget
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.encodeToString
+import java.math.BigDecimal
+import java.security.MessageDigest
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.UUID
+
+private val Context.bankingStore by preferencesDataStore(name = "banking")
+
+class BankingRepository(private val context: Context) {
+
+    val vault = KeyVault(context)
+    val transactions = TransactionStore(context)
+    private val stateKey = stringPreferencesKey("state")
+    private val refreshLock = Mutex()
+    private val txLock = Mutex()
+
+    private fun decode(raw: String?): BankingState =
+        raw?.let { runCatching { EbJson.decodeFromString<BankingState>(it) }.getOrNull() }?.migrated()
+            ?: BankingState()
+
+    val state: Flow<BankingState> = context.bankingStore.data.map { prefs -> decode(prefs[stateKey]) }
+
+    suspend fun current(): BankingState = state.first()
+
+    suspend fun update(transform: (BankingState) -> BankingState) {
+        context.bankingStore.edit { prefs ->
+            prefs[stateKey] = EbJson.encodeToString(transform(decode(prefs[stateKey])))
+        }
+        BalanceWidget.refreshAll(context)
+    }
+
+    private suspend fun api(): EnableBankingApi {
+        val s = current()
+        require(s.appId.isNotBlank()) { "Set your Enable Banking application ID first" }
+        require(vault.hasKey) { "Import your application's private key (.pem) first" }
+        return EnableBankingApi(s.appId.trim(), vault)
+    }
+
+    // ---------- setup ----------
+
+    suspend fun saveSettings(appId: String, redirectUrl: String, country: String) = update {
+        it.copy(
+            appId = appId.trim(),
+            redirectUrl = redirectUrl.trim().ifBlank { Preconfig.REDIRECT_URL },
+            country = country.trim().uppercase().ifBlank { Preconfig.COUNTRY },
+        )
+    }
+
+    fun importKey(pem: String) = vault.importPem(pem)
+
+    /** Fills in the baked-in app ID / redirect / country and imports the bundled key once. */
+    suspend fun ensurePreconfigured() {
+        if (!vault.hasKey) {
+            runCatching {
+                context.assets.open(Preconfig.KEY_ASSET).bufferedReader().use { it.readText() }
+            }.getOrNull()?.let { pem -> runCatching { vault.importPem(pem) } }
+        }
+        val s = current()
+        if (s.appId.isBlank() || s.redirectUrl == BankingState.DEFAULT_REDIRECT) {
+            update {
+                it.copy(
+                    appId = it.appId.ifBlank { Preconfig.APP_ID },
+                    redirectUrl = Preconfig.REDIRECT_URL,
+                    country = Preconfig.COUNTRY,
+                )
+            }
+        }
+    }
+
+    suspend fun listBanks(country: String): List<Aspsp> =
+        api().listBanks(country.trim().uppercase()).sortedBy { it.name.lowercase() }
+
+    /** Starts the login for one of the one-tap banks. Returns the URL to open. */
+    suspend fun startQuickBankAuth(qb: Preconfig.QuickBank): String {
+        val api = api()
+        for (country in qb.countries) {
+            val banks = runCatching { api.listBanks(country) }.getOrDefault(emptyList())
+            val bank = banks.firstOrNull { it.name.equals(qb.match, ignoreCase = true) }
+                ?: banks.firstOrNull { it.name.contains(qb.match, ignoreCase = true) && !it.name.contains("business", true) }
+            if (bank != null) return startAuth(bank)
+        }
+        error("${qb.label} wasn't found in Enable Banking's bank list")
+    }
+
+    // ---------- bank authorisation ----------
+
+    suspend fun startAuth(bank: Aspsp): String {
+        val s = current()
+        val authState = UUID.randomUUID().toString()
+        // Ask for as long as the bank allows (PSD2 max is usually 90 or 180 days).
+        val maxSeconds = bank.maximumConsentValidity ?: (90L * 24 * 3600)
+        val seconds = minOf(maxSeconds, 180L * 24 * 3600) - 300
+        val validUntil = OffsetDateTime.now(ZoneOffset.UTC).plusSeconds(seconds).format(EB_DATE)
+        val resp = api().startAuth(
+            AuthRequest(
+                access = Access(validUntil),
+                aspsp = AspspRef(bank.name, bank.country),
+                state = authState,
+                redirectUrl = s.redirectUrl,
+            )
+        )
+        update { it.copy(pendingAuthState = authState, pendingBank = AspspRef(bank.name, bank.country)) }
+        return resp.url
+    }
+
+    /** Takes the full redirect URL (…?code=…&state=…) and adds the bank connection. */
+    suspend fun completeAuth(callbackUrl: String) {
+        val uri = Uri.parse(callbackUrl.trim())
+        uri.getQueryParameter("error")?.let { err ->
+            update { it.copy(pendingAuthState = null) }
+            error("Bank login failed: $err ${uri.getQueryParameter("error_description").orEmpty()}")
+        }
+        val code = uri.getQueryParameter("code") ?: error("No 'code' found in that URL")
+        val returnedState = uri.getQueryParameter("state")
+        val s = current()
+        if (s.pendingAuthState != null && returnedState != null && returnedState != s.pendingAuthState) {
+            error("State mismatch – start the bank connection again")
+        }
+
+        val session = api().createSession(code)
+        val bankName = session.aspsp?.name ?: s.pendingBank?.name ?: "Bank"
+        val accounts = session.accounts.mapNotNull { a ->
+            val uid = a.uid ?: return@mapNotNull null
+            val iban = a.accountId?.iban
+            StoredAccount(
+                uid = uid,
+                name = a.name ?: a.product ?: iban?.let { "…" + it.takeLast(4) } ?: "Account",
+                iban = iban,
+                currency = a.currency,
+                bank = bankName,
+            )
+        }
+        if (accounts.isEmpty()) error("The bank returned no accounts for this session")
+
+        val conn = Connection(
+            sessionId = session.sessionId,
+            bankName = bankName,
+            country = session.aspsp?.country ?: s.pendingBank?.country.orEmpty(),
+            validUntil = session.access?.validUntil,
+            accounts = accounts,
+        )
+        update {
+            it.copy(
+                // reconnecting the same bank replaces the old (expired) connection
+                connections = it.connections.filterNot { c -> c.bankName.equals(bankName, true) } + conn,
+                pendingAuthState = null,
+                pendingBank = null,
+                lastError = null,
+            )
+        }
+        refreshBalances()
+        syncTransactions(force = true)
+    }
+
+    // ---------- balances ----------
+
+    /** Balances for every account in every bank. Returns true if all succeeded. */
+    suspend fun refreshBalances(): Boolean = refreshLock.withLock {
+        val s = current()
+        if (!s.isConnected) return false
+        val api = try { api() } catch (e: Exception) {
+            update { it.copy(lastError = e.message) }
+            return false
+        }
+
+        val fresh = mutableListOf<StoredBalance>()
+        val errors = mutableMapOf<String, String>() // sessionId -> error
+        for (conn in s.connections) for (acc in conn.accounts) {
+            try {
+                api.balances(acc.uid).balances.pickBest()?.let { b ->
+                    fresh += StoredBalance(acc.uid, b.balanceAmount.amount, b.balanceAmount.currency, b.balanceType)
+                }
+            } catch (e: Exception) {
+                errors.putIfAbsent(conn.sessionId, friendly(e))
+                s.balances.firstOrNull { it.uid == acc.uid }?.let { fresh += it } // keep last known
+            }
+        }
+        val firstError = errors.values.firstOrNull()
+        update {
+            it.copy(
+                balances = fresh,
+                connections = it.connections.map { c -> c.copy(lastError = errors[c.sessionId]) },
+                lastUpdated = if (firstError == null) System.currentTimeMillis() else it.lastUpdated,
+                lastError = firstError,
+            )
+        }
+        firstError == null
+    }
+
+    // ---------- transactions ----------
+
+    /**
+     * Pulls new transactions for every account. First sync asks for as much history as the
+     * bank gives; afterwards only the last few days are re-fetched (pending items change).
+     * Background syncs are throttled to roughly twice a day to stay under PSD2 limits.
+     */
+    suspend fun syncTransactions(force: Boolean = false): Boolean = txLock.withLock {
+        val s = current()
+        if (!s.isConnected) return false
+        val now = System.currentTimeMillis()
+        val fullResync = s.txSchema < TX_SCHEMA
+        if (!force && !fullResync && s.lastTxSync != null && now - s.lastTxSync < 11 * 3600_000L) return true
+        val api = try { api() } catch (e: Exception) { return false }
+
+        var ok = true
+        for (conn in s.connections) for (acc in conn.accounts) {
+            try {
+                val latest = if (fullResync) null else transactions.latestDate(acc.key)
+                val from = latest?.let { LocalDate.parse(it).minusDays(7) } ?: LocalDate.now().minusYears(2)
+                val strategy = if (latest == null) "longest" else "default"
+                val fetched = mutableListOf<StoredTx>()
+                var key: String? = null
+                var pages = 0
+                do {
+                    val resp = api.transactions(acc.uid, from.toString(), key, strategy)
+                    resp.transactions.mapNotNullTo(fetched) { it.toStored(acc) }
+                    key = resp.continuationKey
+                    pages++
+                } while (key != null && pages < 40)
+                val replaceFrom = if (latest == null) "0000-00-00" else from.toString()
+                transactions.replaceFrom(acc.key, replaceFrom, fetched)
+            } catch (e: Exception) {
+                ok = false
+                update { st -> st.copy(lastError = "Transactions (${acc.bank}): ${friendly(e)}") }
+            }
+        }
+        if (ok) update { it.copy(lastTxSync = now, txSchema = TX_SCHEMA) }
+        ok
+    }
+
+    private fun Transaction.toStored(acc: StoredAccount): StoredTx? {
+        if (status == "CNCL" || status == "RJCT") return null
+        val raw = amount.amount.toBigDecimalOrNull() ?: return null
+        val abs = raw.abs()
+        val signed = when (creditDebit) {
+            "DBIT" -> abs.negate()
+            "CRDT" -> abs
+            else -> raw
+        }
+        val date = bookingDate ?: transactionDate ?: valueDate ?: return null
+        val out = signed < BigDecimal.ZERO
+        val counterparty = (if (out) creditor?.name else debtor?.name)?.trim()?.takeIf { it.isNotEmpty() }
+        val description = (remittance.orEmpty().joinToString(" ").trim().takeIf { it.isNotEmpty() } ?: note)
+        val id = transactionId ?: entryReference ?: sha1("${acc.key}|$date|$signed|$counterparty|$description")
+        return StoredTx(
+            id = "${acc.key}|$id",
+            accountKey = acc.key,
+            date = date.take(10),
+            amount = signed.toPlainString(),
+            currency = amount.currency,
+            counterparty = counterparty,
+            description = description,
+            mcc = mcc,
+            bankCode = listOfNotNull(bankCode?.description, bankCode?.code, bankCode?.subCode).joinToString(" / ").ifBlank { null },
+            pending = status == "PDNG" || status == "HOLD",
+            status = status,
+            bookingDate = bookingDate,
+            valueDate = valueDate,
+            transactionDate = transactionDate,
+            counterpartyIban = (if (out) creditorAccount else debtorAccount)?.let { it.iban ?: it.other?.identification },
+            reference = referenceNumber ?: entryReference,
+            bankTxId = transactionId,
+            note = note,
+        )
+    }
+
+    private fun sha1(s: String): String =
+        MessageDigest.getInstance("SHA-1").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
+
+    /** Balances + (throttled) transactions. Used by the background worker. */
+    suspend fun refreshAll(): Boolean {
+        val a = refreshBalances()
+        val b = syncTransactions(force = false)
+        return a && b
+    }
+
+    // ---------- settings ----------
+
+    suspend fun setWidgetAccount(uid: String?) = update { it.copy(widgetAccountUid = uid) }
+
+    /** Widget arrows: page through Total → each account → back to Total. */
+    suspend fun cycleWidget(step: Int) = update { s ->
+        val pages = s.widgetPages
+        val i = pages.indexOf(s.widgetAccountUid).coerceAtLeast(0)
+        s.copy(widgetAccountUid = pages[(i + step).mod(pages.size)])
+    }
+
+    suspend fun setOnWidget(accountKey: String, show: Boolean) = update {
+        it.copy(widgetHiddenKeys = if (show) it.widgetHiddenKeys - accountKey else it.widgetHiddenKeys + accountKey)
+    }
+
+    suspend fun setWidgetShowTotal(show: Boolean) = update { it.copy(widgetShowTotal = show) }
+
+    suspend fun setNickname(accountKey: String, name: String) = update {
+        val trimmed = name.trim()
+        it.copy(accountNicknames = if (trimmed.isEmpty()) it.accountNicknames - accountKey else it.accountNicknames + (accountKey to trimmed))
+    }
+
+    suspend fun setHideAmounts(hide: Boolean) = update { it.copy(hideAmountsInWidget = hide) }
+
+    suspend fun setCountTransfers(count: Boolean) = update { it.copy(countTransfersAsSpending = count) }
+
+    suspend fun setCategory(tx: StoredTx, category: Category) = update {
+        it.copy(categoryOverrides = it.categoryOverrides + (Categorizer.merchantKey(tx) to category.name))
+    }
+
+    /** Removes one bank. Its transaction history is kept. */
+    suspend fun disconnect(sessionId: String) {
+        runCatching { api().deleteSession(sessionId) }
+        update { s ->
+            val gone = s.connections.firstOrNull { it.sessionId == sessionId }?.accounts?.map { it.uid }.orEmpty()
+            s.copy(
+                connections = s.connections.filterNot { it.sessionId == sessionId },
+                balances = s.balances.filterNot { it.uid in gone },
+                widgetAccountUid = s.widgetAccountUid?.takeUnless { it in gone },
+                lastError = null,
+            )
+        }
+    }
+
+    private fun friendly(e: Exception): String = when {
+        e is EnableBankingException && (e.code == 401 || e.code == 403) ->
+            "Access denied – the bank consent may have expired. Reconnect the bank."
+        e is EnableBankingException && e.code == 429 ->
+            "The bank's daily limit for background refreshes was hit. Try again later."
+        else -> e.message ?: e.toString()
+    }
+
+    companion object {
+        private const val TX_SCHEMA = 2
+        private val EB_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSSSSxxx")
+    }
+}

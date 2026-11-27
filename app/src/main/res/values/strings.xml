@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">MyHub</string>
+    <string name="widget_name">Bank balance</string>
+    <string name="widget_description">Shows your bank balance from Enable Banking</string>
+</resources>

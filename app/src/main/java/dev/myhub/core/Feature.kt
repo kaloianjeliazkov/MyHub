@@ -1,0 +1,37 @@
+package dev.myhub.core
+
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccountBalance
+import androidx.compose.material.icons.outlined.PieChart
+import androidx.compose.ui.graphics.vector.ImageVector
+
+/**
+ * Every "thing" the app does is a Feature. To add a new one:
+ *  1. create a package under dev.myhub.<feature>
+ *  2. add an entry here
+ *  3. add its composable route in MainActivity's NavHost
+ */
+data class Feature(
+    val route: String,
+    val title: String,
+    val subtitle: String,
+    val icon: ImageVector,
+)
+
+object Features {
+    val all = listOf(
+        Feature(
+            route = "banking",
+            title = "Bank balance",
+            subtitle = "UBB, Revolut & the home-screen widget",
+            icon = Icons.Outlined.AccountBalance,
+        ),
+        Feature(
+            route = "spending",
+            title = "Spending",
+            subtitle = "Where your money goes, by category and month",
+            icon = Icons.Outlined.PieChart,
+        ),
+        // Feature(route = "next-thing", ...)
+    )
+}
