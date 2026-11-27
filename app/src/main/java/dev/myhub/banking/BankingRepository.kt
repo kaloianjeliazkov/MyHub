@@ -224,15 +224,24 @@ class BankingRepository(private val context: Context) {
                 val latest = if (fullResync) null else transactions.latestDate(acc.key)
                 val from = latest?.let { LocalDate.parse(it).minusDays(7) } ?: LocalDate.now().minusYears(2)
                 val strategy = if (latest == null) "longest" else "default"
-                val fetched = mutableListOf<StoredTx>()
-                var key: String? = null
-                var pages = 0
-                do {
-                    val resp = api.transactions(acc.uid, from.toString(), key, strategy)
-                    resp.transactions.mapNotNullTo(fetched) { it.toStored(acc) }
-                    key = resp.continuationKey
-                    pages++
-                } while (key != null && pages < 40)
+                suspend fun download(dateFrom: LocalDate, strat: String): List<StoredTx> {
+                    val out = mutableListOf<StoredTx>()
+                    var key: String? = null
+                    var pages = 0
+                    do {
+                        val resp = api.transactions(acc.uid, dateFrom.toString(), key, strat)
+                        resp.transactions.mapNotNullTo(out) { it.toStored(acc) }
+                        key = resp.continuationKey
+                        pages++
+                    } while (key != null && pages < 40)
+                    return out
+                }
+                val fetched = try {
+                    download(from, strategy)
+                } catch (e: EnableBankingException) {
+                    // Many banks refuse long history (often anything older than 90 days). Retry shorter.
+                    if (latest == null && e.code in 400..499) download(LocalDate.now().minusDays(89), "default") else throw e
+                }
                 val replaceFrom = if (latest == null) "0000-00-00" else from.toString()
                 transactions.replaceFrom(acc.key, replaceFrom, fetched)
             } catch (e: Exception) {
@@ -335,8 +344,12 @@ class BankingRepository(private val context: Context) {
     }
 
     private fun friendly(e: Exception): String = when {
-        e is EnableBankingException && (e.code == 401 || e.code == 403) ->
-            "Access denied – the bank consent may have expired. Reconnect the bank."
+        e is EnableBankingException && (e.code == 401 || e.code == 403) -> {
+            val detail = e.message.orEmpty().substringAfter(": ", "").take(200)
+            if (detail.contains("expired", true) || detail.contains("EXPIRED_SESSION", true) || detail.contains("revoked", true))
+                "Bank access expired. Reconnect the bank. ($detail)"
+            else "The bank refused the request (HTTP ${e.code}): $detail"
+        }
         e is EnableBankingException && e.code == 429 ->
             "The bank's daily limit for background refreshes was hit. Try again later."
         else -> e.message ?: e.toString()
