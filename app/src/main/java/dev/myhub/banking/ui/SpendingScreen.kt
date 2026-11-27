@@ -46,6 +46,7 @@ fun Category.color(): Color = when (this) {
     Category.TRANSPORT -> Color(0xFF2F6FDB)
     Category.SHOPPING -> Color(0xFFC2408E)
     Category.BILLS -> Color(0xFF6B5BD6)
+    Category.LOANS -> Color(0xFF34495E)
     Category.SUBSCRIPTIONS -> Color(0xFF8E44AD)
     Category.ENTERTAINMENT -> Color(0xFFD64545)
     Category.HEALTH -> Color(0xFF1AA6A6)

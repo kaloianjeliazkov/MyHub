@@ -9,6 +9,7 @@ enum class Category(val label: String) {
     TRANSPORT("Transport & fuel"),
     SHOPPING("Shopping"),
     BILLS("Bills & utilities"),
+    LOANS("Loans & credit"),
     SUBSCRIPTIONS("Subscriptions"),
     ENTERTAINMENT("Entertainment & games"),
     HEALTH("Health & beauty"),
@@ -157,6 +158,11 @@ object Categorizer {
     )
 
     private val KEYWORDS: List<Pair<Category, List<String>>> = listOf(
+        // first, so loan repayments never end up as "Sent to people"
+        Category.LOANS to listOf(
+            "КРЕДИТ", "ПОГАСЯВАНЕ", "ВНОСКА ПО", "ВНОСКА КРЕДИТ", "ЛИЗИНГ", "LOAN", "REPAYMENT",
+            "INSTALMENT", "INSTALLMENT", "LEASING", "CREDIT REPAYMENT", "CREDIT INSTAL", "MORTGAGE", "ИПОТЕК",
+        ),
         Category.DELIVERY to listOf("GLOVO", "WOLT", "FOODPANDA", "TAKEAWAY", "BOLT FOOD", "DONE BG", "UBER EATS"),
         Category.GROCERIES to listOf(
             "LIDL", "KAUFLAND", "BILLA", "FANTASTICO", "ФАНТАСТИКО", "T MARKET", "Т МАРКЕТ", "CBA", "METRO CASH",
