@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import dev.myhub.MyHubApp
 import dev.myhub.banking.Aspsp
 import dev.myhub.banking.BankingState
+import dev.myhub.banking.Connection
 import dev.myhub.banking.Preconfig
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -65,6 +66,8 @@ class BankingViewModel : ViewModel() {
     }
 
     fun connect(bank: Aspsp) = run { authUrl = repo.startAuth(bank) }
+
+    fun reconnect(conn: Connection) = run { authUrl = repo.startReconnect(conn) }
 
     fun connectQuick(qb: Preconfig.QuickBank) = run { authUrl = repo.startQuickBankAuth(qb) }
 

@@ -98,6 +98,16 @@ class BankingRepository(private val context: Context) {
         error("${qb.label} wasn't found in Enable Banking's bank list")
     }
 
+    /** Starts a fresh login for a bank that's already listed (e.g. its session was closed). */
+    suspend fun startReconnect(conn: Connection): String {
+        Preconfig.QUICK_BANKS.firstOrNull { conn.bankName.contains(it.match, ignoreCase = true) }
+            ?.let { return startQuickBankAuth(it) }
+        val country = conn.country.ifBlank { current().country }
+        val bank = api().listBanks(country).firstOrNull { it.name.equals(conn.bankName, true) }
+            ?: error("${conn.bankName} wasn't found in Enable Banking's bank list")
+        return startAuth(bank)
+    }
+
     // ---------- bank authorisation ----------
 
     suspend fun startAuth(bank: Aspsp): String {
@@ -351,8 +361,8 @@ class BankingRepository(private val context: Context) {
     private fun friendly(e: Exception): String = when {
         e is EnableBankingException && (e.code == 401 || e.code == 403) -> {
             val detail = e.message.orEmpty().substringAfter(": ", "").take(200)
-            if (detail.contains("expired", true) || detail.contains("EXPIRED_SESSION", true) || detail.contains("revoked", true))
-                "Bank access expired. Reconnect the bank. ($detail)"
+            if (listOf("expired", "revoked", "closed", "invalid_session").any { detail.contains(it, true) })
+                "The bank ended this connection. Tap Reconnect. ($detail)"
             else "The bank refused the request (HTTP ${e.code}): $detail"
         }
         e is EnableBankingException && e.code == 429 ->

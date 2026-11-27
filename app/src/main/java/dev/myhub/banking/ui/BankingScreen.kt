@@ -108,7 +108,12 @@ private fun ConnectionCard(conn: Connection, state: BankingState, vm: BankingVie
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(conn.bankName, style = MaterialTheme.typography.titleLarge)
             conn.validUntil?.let { Text("Access valid until ${it.take(10)}", style = MaterialTheme.typography.bodySmall) }
-            conn.lastError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            conn.lastError?.let {
+                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                Button(onClick = { vm.reconnect(conn) }, enabled = !vm.busy, modifier = Modifier.fillMaxWidth()) {
+                    Text("Reconnect ${conn.bankName}")
+                }
+            }
             conn.accounts.forEach { acc ->
                 val bal = state.balances.firstOrNull { it.uid == acc.uid }
                 val nick = state.accountNicknames[acc.key]

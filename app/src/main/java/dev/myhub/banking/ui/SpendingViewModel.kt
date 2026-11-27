@@ -9,7 +9,13 @@ import dev.myhub.MyHubApp
 import dev.myhub.banking.Categorizer
 import dev.myhub.banking.Category
 import dev.myhub.banking.StoredTx
+import dev.myhub.banking.StoredAccount
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -60,16 +66,28 @@ class SpendingViewModel : ViewModel() {
     var busy by mutableStateOf(false); private set
     var message by mutableStateOf<String?>(null)
 
+    /** What categorising depends on. Month / currency / account switches don't change it. */
+    private data class CatInputs(val overrides: Map<String, String>, val accounts: List<StoredAccount>)
+
+    /** Categories for all transactions: computed once in the background, reused for every month. */
+    private val categorized: Flow<Pair<List<StoredTx>?, Map<String, Category>>> =
+        combine(
+            repo.transactions.all,
+            repo.state.map { CatInputs(it.categoryOverrides, it.allAccounts) }.distinctUntilChanged(),
+        ) { all, inp ->
+            if (all == null) null to emptyMap()
+            else all to Categorizer.categorizeAll(
+                txs = all,
+                overrides = inp.overrides,
+                ownIbans = inp.accounts.mapNotNull { it.iban }.toSet(),
+                bankOfAccount = inp.accounts.associate { it.key to it.bank },
+            )
+        }.flowOn(Dispatchers.Default)
+
     val ui: StateFlow<SpendingUi> =
-        combine(repo.transactions.all, repo.state, month, currency, account) { all, st, m, cur, acc ->
+        combine(categorized, repo.state, month, currency, account) { (all, categories), st, m, cur, acc ->
             if (all == null) return@combine SpendingUi(loaded = false, month = m)
             val labels = st.allAccounts.associate { it.key to st.displayName(it) }
-            val categories = Categorizer.categorizeAll(
-                txs = all,
-                overrides = st.categoryOverrides,
-                ownIbans = st.allAccounts.mapNotNull { it.iban }.toSet(),
-                bankOfAccount = st.allAccounts.associate { it.key to it.bank },
-            )
             val options = all.map { it.accountKey }.distinct().sortedBy { labels[it] ?: it }
             val selectedAccount = acc?.takeIf { it in options }
             val monthKey = m.toString() // yyyy-MM
@@ -126,7 +144,7 @@ class SpendingViewModel : ViewModel() {
                 overrides = st.categoryOverrides,
                 categories = categories,
             )
-        }.stateIn(viewModelScope, SharingStarted.Eagerly, SpendingUi())
+        }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, SpendingUi())
 
     init {
         viewModelScope.launch {
