@@ -206,8 +206,8 @@ class BankingRepository(private val context: Context) {
     // ---------- transactions ----------
 
     /**
-     * Pulls new transactions for every account. First sync gets the last 90 days;
-     * afterwards only the last week is re-fetched (pending items change).
+     * Pulls new transactions for every account. First sync gets the last 90 days; afterwards the
+     * current month is re-fetched (pending items change). History older than that is kept.
      * Background syncs are throttled to roughly twice a day to stay under PSD2 limits.
      */
     suspend fun syncTransactions(force: Boolean = false): Boolean = txLock.withLock {
@@ -222,8 +222,16 @@ class BankingRepository(private val context: Context) {
         for (conn in s.connections) for (acc in conn.accounts) {
             try {
                 val latest = if (fullResync) null else transactions.latestDate(acc.key)
-                // First download: last 90 days only (what banks allow without asking you again).
-                val from = latest?.let { LocalDate.parse(it).minusDays(7) } ?: LocalDate.now().minusDays(89)
+                // First download: last 90 days. Refreshes: the current month (from the 1st), or from
+                // a week before the newest one we have if that's earlier (so nothing is skipped after
+                // a break). Never more than 90 days back. Older transactions stay stored.
+                val today = LocalDate.now()
+                val limit = today.minusDays(89)
+                val from = if (latest == null) limit else {
+                    val monthStart = today.withDayOfMonth(1)
+                    val sinceLatest = LocalDate.parse(latest).minusDays(7)
+                    maxOf(limit, minOf(monthStart, sinceLatest))
+                }
                 val strategy = "default"
                 suspend fun download(dateFrom: LocalDate, strat: String): List<StoredTx> {
                     val out = mutableListOf<StoredTx>()
@@ -238,8 +246,8 @@ class BankingRepository(private val context: Context) {
                     return out
                 }
                 val fetched = download(from, strategy)
-                val replaceFrom = if (latest == null) "0000-00-00" else from.toString()
-                transactions.replaceFrom(acc.key, replaceFrom, fetched)
+                // Only the downloaded period is replaced; everything older is kept as history.
+                transactions.replaceFrom(acc.key, from.toString(), fetched)
             } catch (e: Exception) {
                 ok = false
                 update { st -> st.copy(lastError = "Transactions (${acc.bank}): ${friendly(e)}") }
