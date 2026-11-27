@@ -23,10 +23,10 @@ jobs:
 
       - name: Signing key
         env:
-          KEYSTORE_B64: ${{ secrets.MYHUB_KEYSTORE_B64 }}
+          KEYSTORE_B64: ${{ secrets.SICI || secrets.MYHUB_KEYSTORE_B64 }}
         run: |
           if [ -z "$KEYSTORE_B64" ]; then
-            echo "::error::Secret MYHUB_KEYSTORE_B64 is missing. Without it the APK can't update the app on your phone."
+            echo "::error::Signing secret (SICI) is missing. Without it the APK can't update the app on your phone."
             exit 1
           fi
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/myhub.keystore"

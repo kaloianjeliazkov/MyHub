@@ -24,7 +24,7 @@ Every push to `main` builds the app on GitHub Actions and publishes it as a rele
 On the phone, **Obtainium** watches this repo and offers each new release as an update.
 
 One-time setup:
-- Repo secret **`MYHUB_KEYSTORE_B64`**: the PC's Android debug keystore (`%USERPROFILE%\.android\debug.keystore`), base64-encoded.
+- Repo secret **`SICI`**: the PC's Android debug keystore (`%USERPROFILE%\.android\debug.keystore`), base64-encoded.
   GitHub builds are signed with it, so they install over the app you already have (bank connections are kept).
 - The Enable Banking `.pem` is **not** in the repo (`*.pem` is git-ignored). Builds from here rely on the key the
   app already stored on your phone; a fresh install asks you to import it in Bank balance → Enable Banking setup.
