@@ -281,7 +281,10 @@ class BankingRepository(private val context: Context) {
         val out = signed < BigDecimal.ZERO
         val counterparty = (if (out) creditor?.name else debtor?.name)?.trim()?.takeIf { it.isNotEmpty() }
         val description = (remittance.orEmpty().joinToString(" ").trim().takeIf { it.isNotEmpty() } ?: note)
-        val id = transactionId ?: entryReference ?: sha1("${acc.key}|$date|$signed|$counterparty|$description")
+        // Banks can reuse one reference for several entries (e.g. a loan's principal, interest and
+        // extra payments all carry the contract number), so the ID always includes the content too.
+        val content = sha1("$date|$signed|${amount.currency}|$counterparty|$description|${bankCode?.code}")
+        val id = listOfNotNull(transactionId, entryReference, content).joinToString("|")
         return StoredTx(
             id = "${acc.key}|$id",
             accountKey = acc.key,
@@ -371,7 +374,8 @@ class BankingRepository(private val context: Context) {
     }
 
     companion object {
-        private const val TX_SCHEMA = 2
+        /** 3: transaction IDs include content (entries sharing a reference were merged before). */
+        private const val TX_SCHEMA = 3
         private val EB_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSSSSxxx")
     }
 }
