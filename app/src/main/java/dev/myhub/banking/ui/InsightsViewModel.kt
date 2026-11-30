@@ -112,7 +112,6 @@ class InsightsViewModel : ViewModel() {
             loaded = true,
             currency = currency,
             rangeMonths = n,
-            insights = Analytics.insights(st, txs, cats, today),
             months = months,
             chartCategories = chartCats,
             years = years,

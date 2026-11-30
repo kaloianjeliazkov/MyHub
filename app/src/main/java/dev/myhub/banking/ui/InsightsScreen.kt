@@ -59,12 +59,6 @@ fun InsightsScreen(onBack: () -> Unit, vm: InsightsViewModel = viewModel()) {
                 return@LazyColumn
             }
 
-            // ---- Smart observations
-            if (ui.insights.isNotEmpty()) {
-                item { SectionTitle("What stands out") }
-                items(ui.insights) { InsightCard(it) }
-            }
-
             // ---- Range
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
