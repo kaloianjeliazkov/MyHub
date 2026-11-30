@@ -204,6 +204,10 @@ data class BankingState(
     val widgetShowTotal: Boolean = true,
     /** Earliest date we've downloaded per account (account key -> yyyy-MM-dd), to flag partial months. */
     val historyFrom: Map<String, String> = emptyMap(),
+    /** Monthly limits: Category.name (or "TOTAL") -> amount in your main currency. */
+    val budgets: Map<String, String> = emptyMap(),
+    /** "yyyy-MM|key" -> highest warning already sent (50 / 80 / 100), so each fires once a month. */
+    val budgetAlerts: Map<String, Int> = emptyMap(),
     /** CSRF-style state we sent to /auth and expect back in the callback */
     val pendingAuthState: String? = null,
     val pendingBank: AspspRef? = null,

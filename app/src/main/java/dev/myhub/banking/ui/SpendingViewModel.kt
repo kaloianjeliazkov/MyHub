@@ -79,23 +79,9 @@ class SpendingViewModel : ViewModel() {
     var busy by mutableStateOf(false); private set
     var message by mutableStateOf<String?>(null)
 
-    /** What categorising depends on. Month / currency / account switches don't change it. */
-    private data class CatInputs(val overrides: Map<String, String>, val accounts: List<StoredAccount>)
-
-    /** Categories for all transactions: computed once in the background, reused for every month. */
+    /** Categories for all transactions: shared, computed once in the background. */
     private val categorized: Flow<Pair<List<StoredTx>?, Map<String, Category>>> =
-        combine(
-            repo.transactions.all,
-            repo.state.map { CatInputs(it.categoryOverrides, it.allAccounts) }.distinctUntilChanged(),
-        ) { all, inp ->
-            if (all == null) null to emptyMap()
-            else all to Categorizer.categorizeAll(
-                txs = all,
-                overrides = inp.overrides,
-                ownIbans = inp.accounts.mapNotNull { it.iban }.toSet(),
-                bankOfAccount = inp.accounts.associate { it.key to it.bank },
-            )
-        }.flowOn(Dispatchers.Default)
+        repo.categorized.map { c -> if (c == null) null to emptyMap() else c.txs to c.cats }
 
     val ui: StateFlow<SpendingUi> =
         combine(categorized, repo.state, month, currency, account) { (all, categories), st, m, cur, acc ->

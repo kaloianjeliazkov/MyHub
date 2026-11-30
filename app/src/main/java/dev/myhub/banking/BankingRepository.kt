@@ -5,7 +5,17 @@ import android.net.Uri
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import dev.myhub.core.Notifier
 import dev.myhub.widget.BalanceWidget
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -280,6 +290,7 @@ class BankingRepository(private val context: Context) {
             })
         }
         if (ok) update { it.copy(lastTxSync = now, txSchema = TX_SCHEMA) }
+        runCatching { checkBudgets() }
         ok
     }
 
@@ -373,6 +384,68 @@ class BankingRepository(private val context: Context) {
                 widgetAccountUid = s.widgetAccountUid?.takeUnless { it in gone },
                 lastError = null,
             )
+        }
+    }
+
+    // ---------- categories, budgets ----------
+
+    data class Categorized(val txs: List<StoredTx>, val cats: Map<String, Category>)
+    private data class CatInputs(val overrides: Map<String, String>, val accounts: List<StoredAccount>)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    private fun categorizeNow(all: List<StoredTx>, overrides: Map<String, String>, accounts: List<StoredAccount>) =
+        Categorizer.categorizeAll(
+            txs = all,
+            overrides = overrides,
+            ownIbans = accounts.mapNotNull { it.iban }.toSet(),
+            bankOfAccount = accounts.associate { it.key to it.bank },
+        )
+
+    /** All transactions with their categories, recomputed in the background only when needed. */
+    val categorized: StateFlow<Categorized?> =
+        combine(
+            transactions.all,
+            state.map { CatInputs(it.categoryOverrides, it.allAccounts) }.distinctUntilChanged(),
+        ) { all, inp -> all?.let { Categorized(it, categorizeNow(it, inp.overrides, inp.accounts)) } }
+            .flowOn(Dispatchers.Default)
+            .stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** Set (amount) or remove (null / 0) a monthly budget. key = Category.name or Analytics.TOTAL. */
+    suspend fun setBudget(key: String, amount: BigDecimal?) {
+        update {
+            val b = if (amount == null || amount.signum() <= 0) it.budgets - key else it.budgets + (key to amount.toPlainString())
+            // forget warnings already sent for this budget this month, so a new limit can warn again
+            val month = java.time.YearMonth.now().toString()
+            it.copy(budgets = b, budgetAlerts = it.budgetAlerts - "$month|$key")
+        }
+        checkBudgets()
+    }
+
+    /** Sends a notification the first time each budget passes 50%, 80% and 100% in a month. */
+    suspend fun checkBudgets() {
+        val s = current()
+        if (s.budgets.isEmpty()) return
+        val all = transactions.load()
+        val cats = categorizeNow(all, s.categoryOverrides, s.allAccounts)
+        val month = java.time.YearMonth.now()
+        val currency = Analytics.mainCurrency(all)
+        val daysLeft = month.lengthOfMonth() - java.time.LocalDate.now().dayOfMonth
+        val sent = mutableMapOf<String, Int>()
+        for (b in Analytics.budgetStatuses(s, all, cats, month)) {
+            val key = "$month|${b.key}"
+            if (b.level <= (s.budgetAlerts[key] ?: 0)) continue
+            val spent = formatMoney(b.spent, currency)
+            val limit = formatMoney(b.limit, currency)
+            val (title, text) = when (b.level) {
+                100 -> "${b.label} budget reached" to "You've spent $spent of your $limit ${b.label.lowercase()} budget this month."
+                80 -> "80% of ${b.label.lowercase()} budget used" to "$spent of $limit spent, $daysLeft days left this month."
+                else -> "Half of ${b.label.lowercase()} budget used" to "$spent of $limit spent so far this month."
+            }
+            Notifier.budget(context, key.hashCode(), title, text)
+            sent[key] = b.level
+        }
+        if (sent.isNotEmpty()) update { st ->
+            st.copy(budgetAlerts = st.budgetAlerts.filterKeys { it.startsWith(month.toString()) } + sent)
         }
     }
 

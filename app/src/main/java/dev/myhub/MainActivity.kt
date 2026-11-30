@@ -23,6 +23,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import dev.myhub.banking.ui.BankingScreen
 import dev.myhub.banking.ui.SpendingScreen
+import dev.myhub.banking.ui.BudgetsScreen
+import dev.myhub.banking.ui.InsightsScreen
 import dev.myhub.core.Features
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -30,6 +32,9 @@ class MainActivity : ComponentActivity() {
 
     /** Holds an incoming myhub://enablebanking/callback URI until the banking screen consumes it. */
     private val pendingCallback = MutableStateFlow<String?>(null)
+
+    /** Screen to open from a notification (e.g. "budgets"). */
+    private val openRoute = MutableStateFlow<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,6 +45,13 @@ class MainActivity : ComponentActivity() {
                 val nav = rememberNavController()
                 val start = if (pendingCallback.value != null) "banking" else "home"
                 val callback by pendingCallback.collectAsState()
+                val route by openRoute.collectAsState()
+                LaunchedEffect(route) {
+                    route?.let { r ->
+                        if (nav.currentDestination?.route != r) nav.navigate(r)
+                        openRoute.value = null
+                    }
+                }
                 LaunchedEffect(callback) {
                     if (callback != null && nav.currentDestination?.route != "banking") {
                         nav.navigate("banking")
@@ -47,6 +59,12 @@ class MainActivity : ComponentActivity() {
                 }
                 NavHost(nav, startDestination = start) {
                     composable("home") { HomeScreen(nav) }
+                    composable("budgets") {
+                        BudgetsScreen(onBack = { if (!nav.popBackStack()) nav.navigate("home") })
+                    }
+                    composable("insights") {
+                        InsightsScreen(onBack = { if (!nav.popBackStack()) nav.navigate("home") })
+                    }
                     composable("spending") {
                         SpendingScreen(onBack = { if (!nav.popBackStack()) nav.navigate("home") })
                     }
@@ -67,6 +85,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
+        intent?.getStringExtra("open")?.let { openRoute.value = it }
         val data = intent?.data ?: return
         if (data.scheme == "myhub" && data.host == "enablebanking") {
             pendingCallback.value = data.toString()

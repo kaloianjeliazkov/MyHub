@@ -2,7 +2,9 @@ package dev.myhub.core
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountBalance
+import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.PieChart
+import androidx.compose.material.icons.outlined.Savings
 import androidx.compose.ui.graphics.vector.ImageVector
 
 /**
@@ -31,6 +33,18 @@ object Features {
             title = "Spending",
             subtitle = "Where your money goes, by category and month",
             icon = Icons.Outlined.PieChart,
+        ),
+        Feature(
+            route = "budgets",
+            title = "Budgets",
+            subtitle = "Monthly limits with warnings at 50%, 80% and 100%",
+            icon = Icons.Outlined.Savings,
+        ),
+        Feature(
+            route = "insights",
+            title = "Insights",
+            subtitle = "Observations, monthly and yearly charts, trends, biggest expenses",
+            icon = Icons.Outlined.Insights,
         ),
         // Feature(route = "next-thing", ...)
     )
