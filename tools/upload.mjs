@@ -1,5 +1,5 @@
 // Uploads one APK and rewrites myhub/index.html (the page Obtainium watches).
-import { put, list } from '@vercel/blob';
+import { put, list, del } from '@vercel/blob';
 import fs from 'node:fs';
 
 const [apkPath, version] = process.argv.slice(2);
@@ -11,9 +11,18 @@ const apk = await put(`myhub/MyHub-${version}.apk`, fs.readFileSync(apkPath), {
 });
 
 const { blobs } = await list({ prefix: 'myhub/MyHub-' });
-const items = blobs
+const all = blobs
   .filter((b) => b.pathname.endsWith('.apk'))
   .sort((a, b) => new Date(b.uploadedAt) - new Date(a.uploadedAt));
+// Keep only the newest 3 APKs (~20 MB each) so the free 1 GB Blob storage never fills up.
+// Deleting is free on Vercel Blob.
+const KEEP = 3;
+const items = all.slice(0, KEEP);
+const old = all.slice(KEEP).map((b) => b.url);
+if (old.length) {
+  await del(old);
+  console.log(`Deleted ${old.length} old APK(s)`);
+}
 const rows = items
   .map((b) => `<li><a href="${b.url}">${b.pathname.split('/').pop()}</a> <small>${new Date(b.uploadedAt).toISOString().slice(0, 16).replace('T', ' ')}</small></li>`)
   .join('\n');
