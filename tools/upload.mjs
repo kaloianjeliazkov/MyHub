@@ -1,14 +1,19 @@
-// Uploads one APK and rewrites myhub/index.html (the page Obtainium watches).
+// Uploads one APK (optional) and rewrites myhub/index.html, the page Obtainium watches.
+// The page links ONLY the newest APK: Obtainium sorts links alphabetically and takes the
+// first one, so listing several would make it pick an old version.
 import { put, list, del } from '@vercel/blob';
 import fs from 'node:fs';
 
 const [apkPath, version] = process.argv.slice(2);
-const apk = await put(`myhub/MyHub-${version}.apk`, fs.readFileSync(apkPath), {
-  access: 'public',
-  addRandomSuffix: false,
-  allowOverwrite: true,
-  contentType: 'application/vnd.android.package-archive',
-});
+if (apkPath) {
+  const apk = await put(`myhub/MyHub-${version}.apk`, fs.readFileSync(apkPath), {
+    access: 'public',
+    addRandomSuffix: false,
+    allowOverwrite: true,
+    contentType: 'application/vnd.android.package-archive',
+  });
+  console.log('APK  ' + apk.url);
+}
 
 const { blobs } = await list({ prefix: 'myhub/MyHub-' });
 const all = blobs
@@ -17,22 +22,23 @@ const all = blobs
 // Keep only the newest 3 APKs (~20 MB each) so the free 1 GB Blob storage never fills up.
 // Deleting is free on Vercel Blob.
 const KEEP = 3;
-const items = all.slice(0, KEEP);
 const old = all.slice(KEEP).map((b) => b.url);
 if (old.length) {
   await del(old);
   console.log(`Deleted ${old.length} old APK(s)`);
 }
-const rows = items
-  .map((b) => `<li><a href="${b.url}">${b.pathname.split('/').pop()}</a> <small>${new Date(b.uploadedAt).toISOString().slice(0, 16).replace('T', ' ')}</small></li>`)
-  .join('\n');
+const latest = all[0];
+const name = latest.pathname.split('/').pop();
+const when = new Date(latest.uploadedAt).toISOString().slice(0, 16).replace('T', ' ');
+const earlier = all.slice(1, KEEP).map((b) => b.pathname.split('/').pop().replace('.apk', '')).join(', ');
 const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MyHub releases</title>
-<style>body{font:16px/1.5 system-ui,sans-serif;max-width:640px;margin:40px auto;padding:0 16px}li{margin:8px 0}small{color:#777}</style>
-</head><body><h1>MyHub</h1><p>Newest first. Add this page in Obtainium to get updates.</p><ul>
-${rows}
-</ul></body></html>`;
+<style>body{font:16px/1.5 system-ui,sans-serif;max-width:640px;margin:40px auto;padding:0 16px}small{color:#777}</style>
+</head><body><h1>MyHub</h1>
+<p>Latest: <a href="${latest.url}">${name}</a> <small>${when} UTC</small></p>
+<p><small>Add this page in Obtainium to get updates.${earlier ? ' Previous: ' + earlier + '.' : ''}</small></p>
+</body></html>`;
 const page = await put('myhub/index.html', html, {
   access: 'public',
   addRandomSuffix: false,
@@ -40,5 +46,4 @@ const page = await put('myhub/index.html', html, {
   contentType: 'text/html; charset=utf-8',
   cacheControlMaxAge: 60,
 });
-console.log('APK  ' + apk.url);
-console.log('PAGE ' + page.url);
+console.log('PAGE ' + page.url + '  (latest: ' + name + ')');
