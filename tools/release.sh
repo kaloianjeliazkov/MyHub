@@ -3,6 +3,7 @@
 # Needs: /vercel/keys/myhub.jks + /vercel/keys/password, and BLOB_READ_WRITE_TOKEN in the environment.
 set -euo pipefail
 KEYS=/vercel/keys
+export JAVA_HOME=/vercel/jdk PATH=/vercel/jdk/bin:$PATH
 cd "$(dirname "$0")/.."
 N=$(( $(cat $KEYS/build-number 2>/dev/null || echo 0) + 1 ))
 export MYHUB_BUILD=$N MYHUB_KEYSTORE=$KEYS/myhub.jks MYHUB_KEY_ALIAS=myhub MYHUB_KEY_PASSWORD="$(cat $KEYS/password)"
