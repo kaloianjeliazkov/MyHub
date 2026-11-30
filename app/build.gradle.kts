@@ -14,9 +14,10 @@ android {
         minSdk = 26
         targetSdk = 35
         // CI sets GITHUB_RUN_NUMBER so every GitHub build is a newer version (Obtainium needs that).
-        val run = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+        // Release builds (Vercel sandbox: MYHUB_BUILD, GitHub: GITHUB_RUN_NUMBER) get increasing versions.
+        val run = (System.getenv("MYHUB_BUILD") ?: System.getenv("GITHUB_RUN_NUMBER"))?.toIntOrNull()
         versionCode = 100 + (run ?: 0)
-        versionName = if (run != null) "0.4.$run" else "0.4.0-local"
+        versionName = if (run != null) "0.5.$run" else "0.5.0-local"
     }
 
     signingConfigs {
@@ -25,9 +26,9 @@ android {
         getByName("debug") {
             System.getenv("MYHUB_KEYSTORE")?.let { path ->
                 storeFile = file(path)
-                storePassword = "android"
-                keyAlias = "androiddebugkey"
-                keyPassword = "android"
+                storePassword = System.getenv("MYHUB_KEY_PASSWORD") ?: "android"
+                keyAlias = System.getenv("MYHUB_KEY_ALIAS") ?: "androiddebugkey"
+                keyPassword = System.getenv("MYHUB_KEY_PASSWORD") ?: "android"
             }
         }
     }
