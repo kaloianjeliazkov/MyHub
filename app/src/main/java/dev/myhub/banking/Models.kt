@@ -189,6 +189,9 @@ data class BankingState(
     /** Which page the widget shows. null = total of all accounts. */
     val widgetAccountUid: String? = null,
     val hideAmountsInWidget: Boolean = false,
+    /** Widget refresh button feedback: spinner since this time, then a green tick until that time. */
+    val widgetRefreshStartedAt: Long? = null,
+    val widgetTickUntil: Long? = null,
     val lastUpdated: Long? = null,
     val lastError: String? = null,
     val lastTxSync: Long? = null,

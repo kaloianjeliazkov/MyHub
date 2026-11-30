@@ -4,7 +4,9 @@ import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.glance.unit.ColorProvider
 import androidx.compose.ui.unit.sp
 import androidx.glance.*
 import androidx.glance.action.ActionParameters
@@ -85,18 +87,37 @@ class BalanceWidget : GlanceAppWidget() {
                         style = TextStyle(color = muted, fontSize = 10.sp),
                         modifier = GlanceModifier.defaultWeight().clickable(actionStartActivity<MainActivity>()),
                     )
-                    if (state.isConnected) {
-                        Image(
-                            provider = ImageProvider(R.drawable.ic_refresh),
-                            contentDescription = "Refresh",
-                            colorFilter = ColorFilter.tint(muted),
-                            modifier = GlanceModifier.size(18.dp).clickable(actionRunCallback<RefreshAction>()),
-                        )
-                    }
+                    if (state.isConnected) RefreshButton(state)
                 }
             }
 
             if (multi) Arrow("›", actionRunCallback<NextPageAction>())
+        }
+    }
+
+    /** Refresh icon → spinner while loading → green tick for a moment → refresh icon. */
+    @Composable
+    private fun RefreshButton(state: BankingState) {
+        val now = System.currentTimeMillis()
+        val loading = state.widgetRefreshStartedAt?.let { now - it < 2 * 60_000 } == true
+        val tick = !loading && state.widgetTickUntil?.let { now < it } == true
+        when {
+            loading -> CircularProgressIndicator(
+                modifier = GlanceModifier.size(16.dp),
+                color = GlanceTheme.colors.onSurfaceVariant,
+            )
+            tick -> Image(
+                provider = ImageProvider(R.drawable.ic_check),
+                contentDescription = "Updated",
+                colorFilter = ColorFilter.tint(ColorProvider(Color(0xFF2E9E5B))),
+                modifier = GlanceModifier.size(18.dp),
+            )
+            else -> Image(
+                provider = ImageProvider(R.drawable.ic_refresh),
+                contentDescription = "Refresh",
+                colorFilter = ColorFilter.tint(GlanceTheme.colors.onSurfaceVariant),
+                modifier = GlanceModifier.size(18.dp).clickable(actionRunCallback<RefreshAction>()),
+            )
         }
     }
 
@@ -120,6 +141,9 @@ class BalanceWidget : GlanceAppWidget() {
 /** Widget refresh button → hand off to WorkManager (bank calls can outlive a broadcast). */
 class RefreshAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        MyHubApp.graph.banking.update {
+            it.copy(widgetRefreshStartedAt = System.currentTimeMillis(), widgetTickUntil = null)
+        }
         BalanceRefreshWorker.refreshNow(context)
     }
 }
