@@ -147,7 +147,7 @@ fun SpendingScreen(onBack: () -> Unit, vm: SpendingViewModel = viewModel()) {
                 !ui.hasAnyTransactions -> item {
                     Text(
                         if (ui.connected) "No transactions yet. Tap ↻ to download them from your banks."
-                        else "Connect a bank in Bank balance first.",
+                        else "Connect a bank in Settings (⚙ on the home screen) first.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }

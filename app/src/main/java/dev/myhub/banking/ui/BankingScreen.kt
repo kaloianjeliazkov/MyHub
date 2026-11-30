@@ -53,7 +53,7 @@ fun BankingScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Bank balance") },
+                title = { Text("Settings") },
                 navigationIcon = {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 },

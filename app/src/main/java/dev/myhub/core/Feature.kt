@@ -1,7 +1,6 @@
 package dev.myhub.core
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material.icons.outlined.Savings
@@ -22,12 +21,6 @@ data class Feature(
 
 object Features {
     val all = listOf(
-        Feature(
-            route = "banking",
-            title = "Bank balance",
-            subtitle = "UBB, Revolut & the home-screen widget",
-            icon = Icons.Outlined.AccountBalance,
-        ),
         Feature(
             route = "spending",
             title = "Spending",
