@@ -11,6 +11,7 @@ import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import dev.myhub.reminders.ReminderSettings
+import dev.myhub.reminders.RemindersList
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -131,7 +132,10 @@ fun BankingScreen(
                     else Text("Connect a bank first.", style = MaterialTheme.typography.bodyMedium)
                 }
 
-                SettingsPage.REMINDERS -> item { ReminderSettings() }
+                SettingsPage.REMINDERS -> {
+                    item { RemindersList() }
+                    item { ReminderSettings() }
+                }
 
                 SettingsPage.SETUP -> item { SettingsCard(state, vm) }
             }
@@ -151,8 +155,9 @@ private fun SettingsMenu(state: BankingState, hasKey: Boolean, open: (SettingsPa
             MenuRow(Icons.Outlined.Widgets, "Balance widget",
                 state.lastUpdated?.let { "Accounts, names · refreshed ${formatTime(it)}" } ?: "Accounts and names on the widget") { open(SettingsPage.WIDGET) }
             HorizontalDivider()
+            val upcoming = reminders.items.count { it.atMillis > System.currentTimeMillis() }
             MenuRow(Icons.Outlined.Alarm, "Reminders & alarms",
-                "Sound: ${reminders.toneName ?: "default"} · " + when (reminders.voiceLang) { "bg-BG" -> "Български"; "en-US" -> "English"; else -> "phone language" }) { open(SettingsPage.REMINDERS) }
+                (if (upcoming > 0) "$upcoming upcoming · " else "Speak or type a reminder · ") + "sound: ${reminders.toneName ?: "default"}") { open(SettingsPage.REMINDERS) }
             HorizontalDivider()
             MenuRow(Icons.Outlined.Key, "Enable Banking setup",
                 if (state.appId.isNotBlank() && hasKey) "App ID and key ✓" else "Needs setup") { open(SettingsPage.SETUP) }

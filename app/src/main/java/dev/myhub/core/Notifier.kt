@@ -39,7 +39,7 @@ object Notifier {
         }
         val open = PendingIntent.getActivity(
             context, 3,
-            Intent(context, MainActivity::class.java).putExtra("open", "reminders").addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            Intent(context, MainActivity::class.java).putExtra("open", "banking?page=reminders").addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val n = NotificationCompat.Builder(context, VOICE)

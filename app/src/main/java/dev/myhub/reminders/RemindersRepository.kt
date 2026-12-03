@@ -116,7 +116,7 @@ class RemindersRepository(private val context: Context) {
         val canExact = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()
         if (canExact) {
             val show = PendingIntent.getActivity(
-                context, 2, Intent(context, dev.myhub.MainActivity::class.java).putExtra("open", "reminders"),
+                context, 2, Intent(context, dev.myhub.MainActivity::class.java).putExtra("open", "banking?page=reminders"),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
             am.setAlarmClock(AlarmManager.AlarmClockInfo(atMillis, show), pi)
