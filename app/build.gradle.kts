@@ -17,7 +17,8 @@ android {
         // Release builds (Vercel sandbox: MYHUB_BUILD, GitHub: GITHUB_RUN_NUMBER) get increasing versions.
         val run = (System.getenv("MYHUB_BUILD") ?: System.getenv("GITHUB_RUN_NUMBER"))?.toIntOrNull()
         versionCode = 100 + (run ?: 0)
-        versionName = if (run != null) "0.5.$run" else "0.5.0-local"
+        // "1.<versionCode>": always 3 digits after the dot, so Obtainium sorts it right as text or as numbers
+        versionName = if (run != null) "1.${100 + run}" else "1.0-local"
     }
 
     signingConfigs {

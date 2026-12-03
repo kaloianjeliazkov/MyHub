@@ -14,6 +14,6 @@ if [ ! -d /vercel/tools/node_modules/@vercel/blob ]; then
   mkdir -p /vercel/tools && (cd /vercel/tools && npm init -y >/dev/null && npm install --silent @vercel/blob >/dev/null)
 fi
 cp tools/upload.mjs /vercel/tools/upload.mjs
-node /vercel/tools/upload.mjs "$PWD/$APK" "0.5.$N"
+node /vercel/tools/upload.mjs "$PWD/$APK" "1.$((100 + N))"
 echo $N > $KEYS/build-number
-echo "RELEASED 0.5.$N"
+echo "RELEASED 1.$((100 + N))"
