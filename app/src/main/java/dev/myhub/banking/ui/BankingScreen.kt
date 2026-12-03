@@ -1,6 +1,16 @@
 package dev.myhub.banking.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.AccountBalance
+import androidx.compose.material.icons.outlined.Alarm
+import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Widgets
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
+import dev.myhub.reminders.ReminderSettings
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -28,20 +38,35 @@ import dev.myhub.banking.formatMoney
 import dev.myhub.banking.formatTime
 import kotlinx.coroutines.flow.MutableStateFlow
 
+/** Settings sub-pages. */
+enum class SettingsPage(val title: String) { BANKS("Banks"), WIDGET("Balance widget"), REMINDERS("Reminders & alarms"), SETUP("Enable Banking setup") }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BankingScreen(
     callbackFlow: MutableStateFlow<String?>,
     onBack: () -> Unit,
+    initialPage: String? = null,
     vm: BankingViewModel = viewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val callback by callbackFlow.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
+    val openedDirectly = initialPage != null
+    var page by rememberSaveable {
+        mutableStateOf(initialPage?.let { p -> SettingsPage.entries.firstOrNull { it.name.equals(p, true) } })
+    }
+    // First-time setup: nothing configured yet → go straight to the setup page
+    LaunchedEffect(state.appId.isBlank(), vm.hasKey) {
+        if (page == null && (state.appId.isBlank() || !vm.hasKey) && state.connections.isEmpty()) page = SettingsPage.SETUP
+    }
+    fun back() { if (page != null && !openedDirectly) page = null else onBack() }
+    BackHandler(enabled = page != null && !openedDirectly) { page = null }
 
     // Deep link from the bank redirect (only used with a custom-scheme redirect URL)
     LaunchedEffect(callback) {
         callback?.let {
+            page = SettingsPage.BANKS
             vm.completeAuth(it)
             callbackFlow.value = null
         }
@@ -53,12 +78,12 @@ fun BankingScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Settings") },
+                title = { Text(page?.title ?: "Settings") },
                 navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                    IconButton(onClick = ::back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 },
                 actions = {
-                    if (state.isConnected) {
+                    if (state.isConnected && (page == SettingsPage.BANKS || page == SettingsPage.WIDGET)) {
                         IconButton(onClick = vm::refresh, enabled = !vm.busy) { Icon(Icons.Filled.Refresh, "Refresh") }
                     }
                 },
@@ -81,25 +106,70 @@ fun BankingScreen(
         ) {
             if (vm.busy) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
 
-            items(state.connections, key = { it.sessionId }) { conn -> ConnectionCard(conn, state, vm) }
+            when (page) {
+                null -> item { SettingsMenu(state, vm.hasKey) { page = it } }
 
-            if (state.isConnected) item { WidgetCard(state, vm) }
-
-            if (state.appId.isNotBlank() && vm.hasKey) {
-                item { ConnectCard(state, vm) }
-                items(vm.banks, key = { it.name + it.country }) { bank ->
-                    ListItem(
-                        headlineContent = { Text(bank.name) },
-                        supportingContent = { Text(bank.country) },
-                        modifier = Modifier.clickable(enabled = !vm.busy) { vm.connect(bank) },
-                    )
+                SettingsPage.BANKS -> {
+                    items(state.connections, key = { it.sessionId }) { conn -> ConnectionCard(conn, state, vm) }
+                    if (state.appId.isNotBlank() && vm.hasKey) {
+                        item { ConnectCard(state, vm) }
+                        items(vm.banks, key = { it.name + it.country }) { bank ->
+                            ListItem(
+                                headlineContent = { Text(bank.name) },
+                                supportingContent = { Text(bank.country) },
+                                modifier = Modifier.clickable(enabled = !vm.busy) { vm.connect(bank) },
+                            )
+                        }
+                        if (state.pendingAuthState != null) item { PasteCallbackCard(vm) }
+                    } else item {
+                        Text("Finish “Enable Banking setup” first.", style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
-                if (state.pendingAuthState != null) item { PasteCallbackCard(vm) }
-            }
 
-            item { SettingsCard(state, vm) }
+                SettingsPage.WIDGET -> item {
+                    if (state.isConnected) WidgetCard(state, vm)
+                    else Text("Connect a bank first.", style = MaterialTheme.typography.bodyMedium)
+                }
+
+                SettingsPage.REMINDERS -> item { ReminderSettings() }
+
+                SettingsPage.SETUP -> item { SettingsCard(state, vm) }
+            }
         }
     }
+}
+
+@Composable
+private fun SettingsMenu(state: BankingState, hasKey: Boolean, open: (SettingsPage) -> Unit) {
+    val reminders by dev.myhub.MyHubApp.graph.reminders.state
+        .collectAsStateWithLifecycle(dev.myhub.reminders.RemindersState())
+    Card(Modifier.fillMaxWidth()) {
+        Column {
+            MenuRow(Icons.Outlined.AccountBalance, "Banks",
+                state.connections.joinToString(", ") { it.bankName }.ifBlank { "Connect UBB, Revolut…" }) { open(SettingsPage.BANKS) }
+            HorizontalDivider()
+            MenuRow(Icons.Outlined.Widgets, "Balance widget",
+                state.lastUpdated?.let { "Accounts, names · refreshed ${formatTime(it)}" } ?: "Accounts and names on the widget") { open(SettingsPage.WIDGET) }
+            HorizontalDivider()
+            MenuRow(Icons.Outlined.Alarm, "Reminders & alarms",
+                "Sound: ${reminders.toneName ?: "default"} · " + when (reminders.voiceLang) { "bg-BG" -> "Български"; "en-US" -> "English"; else -> "phone language" }) { open(SettingsPage.REMINDERS) }
+            HorizontalDivider()
+            MenuRow(Icons.Outlined.Key, "Enable Banking setup",
+                if (state.appId.isNotBlank() && hasKey) "App ID and key ✓" else "Needs setup") { open(SettingsPage.SETUP) }
+        }
+    }
+}
+
+@Composable
+private fun MenuRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+    ListItem(
+        leadingContent = { Icon(icon, null) },
+        headlineContent = { Text(title) },
+        supportingContent = { Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        modifier = Modifier.clickable(onClick = onClick),
+    )
 }
 
 @Composable
@@ -147,7 +217,6 @@ private fun ConnectionCard(conn: Connection, state: BankingState, vm: BankingVie
 private fun WidgetCard(state: BankingState, vm: BankingViewModel) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Home-screen widget", style = MaterialTheme.typography.titleMedium)
             state.lastUpdated?.let { Text("Last refreshed ${formatTime(it)}", style = MaterialTheme.typography.bodySmall) }
             Text(
                 "Tick what the widget shows. Flip between them with ‹ › (or tap the amount). " +
@@ -216,7 +285,6 @@ private fun ConnectCard(state: BankingState, vm: BankingViewModel) {
 
 @Composable
 private fun SettingsCard(state: BankingState, vm: BankingViewModel) {
-    var expanded by remember(state.appId.isBlank(), vm.hasKey) { mutableStateOf(state.appId.isBlank() || !vm.hasKey) }
     var appId by remember(state.appId) { mutableStateOf(state.appId) }
     var redirect by remember(state.redirectUrl) { mutableStateOf(state.redirectUrl) }
     var country by remember(state.country) { mutableStateOf(state.country) }
@@ -230,11 +298,6 @@ private fun SettingsCard(state: BankingState, vm: BankingViewModel) {
 
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }, verticalAlignment = Alignment.CenterVertically) {
-                Text("Enable Banking setup", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                Text(if (expanded) "Hide" else "Show", color = MaterialTheme.colorScheme.primary)
-            }
-            if (!expanded) return@Column
 
             OutlinedTextField(
                 value = appId, onValueChange = { appId = it },

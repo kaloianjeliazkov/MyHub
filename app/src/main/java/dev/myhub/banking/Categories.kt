@@ -4,6 +4,7 @@ import java.math.BigDecimal
 
 enum class Category(val label: String) {
     GROCERIES("Groceries"),
+    CONVENIENCE("24/7 shop"),
     RESTAURANTS("Restaurants & cafés"),
     DELIVERY("Food delivery"),
     TRANSPORT("Transport & fuel"),
@@ -182,9 +183,14 @@ object Categorizer {
             "INSTALMENT", "INSTALLMENT", "LEASING", "CREDIT REPAYMENT", "CREDIT INSTAL", "MORTGAGE", "ИПОТЕК",
         ),
         Category.DELIVERY to listOf("GLOVO", "WOLT", "FOODPANDA", "TAKEAWAY", "BOLT FOOD", "DONE BG", "UBER EATS"),
+        // Night / non-stop shops: drinks, cigarettes, snacks
+        Category.CONVENIENCE to listOf(
+            "MD TREID", "MD TRADE", "NONSTOP", "NON STOP", "NON-STOP", "НОНСТОП", "НОН СТОП", "ДЕНОНОЩ", "24/7", "24 7", "24-7",
+            "24 CHASA", "24 ЧАСА", "SHOP&GO", "LAFKA", "ЛАФКА", "INMEDIO", "TABAC", "ТАБАК", "ТЮТЮН", "CIGAR",
+        ),
         Category.GROCERIES to listOf(
             "LIDL", "KAUFLAND", "BILLA", "FANTASTICO", "ФАНТАСТИКО", "T MARKET", "Т МАРКЕТ", "CBA", "METRO CASH",
-            "MD TREID", "MD TRADE", "HIT HIPE", "HIT HYPER", "ХИТ ХИПЕР", "MINI MAR", "MINIMAR", "МИНИ МАРКЕТ", "MAGAZIN", "МАГАЗИН", "CARREFOUR", "PENNY", "LEBAG", "ЛЕБАГ", "ЛИДЛ", "КАУФЛАНД", "БИЛА", "SHOP&GO", "ABC MARKET", "MAXI",
+            "HIT HIPE", "HIT HYPER", "ХИТ ХИПЕР", "MINI MAR", "MINIMAR", "МИНИ МАРКЕТ", "MAGAZIN", "МАГАЗИН", "CARREFOUR", "PENNY", "LEBAG", "ЛЕБАГ", "ЛИДЛ", "КАУФЛАНД", "БИЛА", "ABC MARKET", "MAXI",
         ),
         Category.TRANSPORT to listOf(
             "SHELL", "OMV", "LUKOIL", "ЛУКОЙЛ", "EKO ", "PETROL", "ПЕТРОЛ", "RAPID", "BOLT", "UBER", "YELLOW",

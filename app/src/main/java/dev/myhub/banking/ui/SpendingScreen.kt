@@ -41,6 +41,7 @@ import java.util.Locale
 
 fun Category.color(): Color = when (this) {
     Category.GROCERIES -> Color(0xFF2E9E5B)
+    Category.CONVENIENCE -> Color(0xFF00695C)
     Category.RESTAURANTS -> Color(0xFFE07A2E)
     Category.DELIVERY -> Color(0xFFF2B233)
     Category.TRANSPORT -> Color(0xFF2F6FDB)

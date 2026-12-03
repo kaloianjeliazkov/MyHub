@@ -23,6 +23,8 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
 import dev.myhub.banking.ui.BankingScreen
 import dev.myhub.banking.ui.SpendingScreen
 import dev.myhub.banking.ui.BudgetsScreen
@@ -47,7 +49,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = if (androidx.compose.foundation.isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
                 val nav = rememberNavController()
-                val start = if (pendingCallback.value != null) "banking" else "home"
+                val start = if (pendingCallback.value != null) "banking?page={page}" else "home"
                 val callback by pendingCallback.collectAsState()
                 val route by openRoute.collectAsState()
                 LaunchedEffect(route) {
@@ -57,14 +59,17 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 LaunchedEffect(callback) {
-                    if (callback != null && nav.currentDestination?.route != "banking") {
+                    if (callback != null && nav.currentDestination?.route?.startsWith("banking") != true) {
                         nav.navigate("banking")
                     }
                 }
                 NavHost(nav, startDestination = start) {
                     composable("home") { HomeScreen(nav) }
                     composable("reminders") {
-                        RemindersScreen(onBack = { if (!nav.popBackStack()) nav.navigate("home") })
+                        RemindersScreen(
+                            onBack = { if (!nav.popBackStack()) nav.navigate("home") },
+                            onSettings = { nav.navigate("banking?page=reminders") },
+                        )
                     }
                     composable("cars") {
                         CarsScreen(onBack = { if (!nav.popBackStack()) nav.navigate("home") })
@@ -78,10 +83,14 @@ class MainActivity : ComponentActivity() {
                     composable("spending") {
                         SpendingScreen(onBack = { if (!nav.popBackStack()) nav.navigate("home") })
                     }
-                    composable("banking") {
+                    composable(
+                        "banking?page={page}",
+                        arguments = listOf(navArgument("page") { type = NavType.StringType; nullable = true; defaultValue = null }),
+                    ) { entry ->
                         BankingScreen(
                             callbackFlow = pendingCallback,
                             onBack = { if (!nav.popBackStack()) nav.navigate("home") },
+                            initialPage = entry.arguments?.getString("page"),
                         )
                     }
                 }
