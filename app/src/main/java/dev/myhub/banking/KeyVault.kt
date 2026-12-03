@@ -34,10 +34,12 @@ class KeyVault(context: Context) {
         val cipher = Cipher.getInstance(AES_MODE).apply { init(Cipher.ENCRYPT_MODE, wrappingKey()) }
         val encrypted = cipher.doFinal(der)
         file.writeBytes(byteArrayOf(cipher.iv.size.toByte()) + cipher.iv + encrypted)
+        cachedToken = null
     }
 
     fun clear() {
         file.delete()
+        cachedToken = null
     }
 
     private fun loadPrivateKey(): PrivateKey {
@@ -53,9 +55,24 @@ class KeyVault(context: Context) {
         return KeyFactory.getInstance("RSA").generatePrivate(PKCS8EncodedKeySpec(der))
     }
 
+    // One token is reused for all requests until it's close to expiring (it's valid for an hour).
+    private var cachedToken: String? = null
+    private var cachedFor: String? = null
+    private var cachedExp: Long = 0
+
     /** JWT per Enable Banking docs: RS256, kid = application id, iss/aud fixed, TTL ≤ 24h. */
+    @Synchronized
     fun createJwt(appId: String, ttlSeconds: Long = 3600): String {
         val now = System.currentTimeMillis() / 1000
+        cachedToken?.let { if (cachedFor == appId && cachedExp - now > 300) return it }
+        val token = signJwt(appId, now, ttlSeconds)
+        cachedToken = token
+        cachedFor = appId
+        cachedExp = now + ttlSeconds
+        return token
+    }
+
+    private fun signJwt(appId: String, now: Long, ttlSeconds: Long): String {
         val header = """{"typ":"JWT","alg":"RS256","kid":"$appId"}"""
         val payload = """{"iss":"enablebanking.com","aud":"api.enablebanking.com","iat":$now,"exp":${now + ttlSeconds}}"""
         val enc = Base64.getUrlEncoder().withoutPadding()

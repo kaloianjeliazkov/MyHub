@@ -10,6 +10,9 @@ import dev.myhub.widget.BalanceWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -200,18 +203,23 @@ class BankingRepository(private val context: Context) {
             return false
         }
 
-        val fresh = mutableListOf<StoredBalance>()
-        val errors = mutableMapOf<String, String>() // sessionId -> error
-        for (conn in s.connections) for (acc in conn.accounts) {
-            try {
-                api.balances(acc.uid).balances.pickBest()?.let { b ->
-                    fresh += StoredBalance(acc.uid, b.balanceAmount.amount, b.balanceAmount.currency, b.balanceType)
+        // All accounts in parallel: the wait is the slowest bank, not the sum of all of them.
+        val results = coroutineScope {
+            s.connections.flatMap { conn -> conn.accounts.map { acc -> conn to acc } }.map { (conn, acc) ->
+                async {
+                    try {
+                        val b = api.balances(acc.uid).balances.pickBest()
+                        Triple(conn.sessionId, b?.let { StoredBalance(acc.uid, it.balanceAmount.amount, it.balanceAmount.currency, it.balanceType) }, null as String?)
+                    } catch (e: Exception) {
+                        // keep the last known value for this account
+                        Triple(conn.sessionId, s.balances.firstOrNull { it.uid == acc.uid }, friendly(e))
+                    }
                 }
-            } catch (e: Exception) {
-                errors.putIfAbsent(conn.sessionId, friendly(e))
-                s.balances.firstOrNull { it.uid == acc.uid }?.let { fresh += it } // keep last known
-            }
+            }.awaitAll()
         }
+        val fresh = results.mapNotNull { it.second }
+        val errors = mutableMapOf<String, String>() // sessionId -> first error
+        results.forEach { (sid, _, err) -> if (err != null) errors.putIfAbsent(sid, err) }
         val firstError = errors.values.firstOrNull()
         update {
             it.copy(
@@ -239,9 +247,8 @@ class BankingRepository(private val context: Context) {
         if (!force && !fullResync && s.lastTxSync != null && now - s.lastTxSync < 11 * 3600_000L) return true
         val api = try { api() } catch (e: Exception) { return false }
 
-        var ok = true
-        val historyUpdates = mutableMapOf<String, String>()
-        for (conn in s.connections) for (acc in conn.accounts) {
+        val historyUpdates = java.util.concurrent.ConcurrentHashMap<String, String>()
+        val outcomes = coroutineScope { s.connections.flatMap { conn -> conn.accounts.map { acc -> conn to acc } }.map { (conn, acc) -> async {
             try {
                 val latest = if (fullResync) null else transactions.latestDate(acc.key)
                 // First download: last 90 days. Refreshes: the current month (from the 1st), or from
@@ -279,11 +286,14 @@ class BankingRepository(private val context: Context) {
                 // Only the downloaded period is replaced; everything older is kept as history.
                 transactions.replaceFrom(acc.key, usedFrom.toString(), fetched)
                 historyUpdates[acc.key] = usedFrom.toString()
+                null
             } catch (e: Exception) {
-                ok = false
-                update { st -> st.copy(lastError = "Transactions (${acc.bank}): ${friendly(e)}") }
+                "Transactions (${acc.bank}): ${friendly(e)}"
             }
-        }
+        } }.awaitAll() }
+        val firstTxError = outcomes.firstOrNull { it != null }
+        val ok = firstTxError == null
+        if (!ok) update { st -> st.copy(lastError = firstTxError) }
         if (historyUpdates.isNotEmpty()) update { st ->
             st.copy(historyFrom = st.historyFrom + historyUpdates.mapValues { (k, v) ->
                 st.historyFrom[k]?.takeIf { it < v } ?: v

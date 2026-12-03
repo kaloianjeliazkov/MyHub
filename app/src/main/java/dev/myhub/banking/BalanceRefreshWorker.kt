@@ -14,6 +14,21 @@ import java.util.concurrent.TimeUnit
  */
 class BalanceRefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
 
+    override suspend fun getForegroundInfo(): ForegroundInfo {
+        val nm = applicationContext.getSystemService(android.app.NotificationManager::class.java)
+        if (android.os.Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel("sync") == null) {
+            nm.createNotificationChannel(
+                android.app.NotificationChannel("sync", "Refreshing balances", android.app.NotificationManager.IMPORTANCE_MIN),
+            )
+        }
+        val n = androidx.core.app.NotificationCompat.Builder(applicationContext, "sync")
+            .setSmallIcon(dev.myhub.R.drawable.ic_refresh)
+            .setContentTitle("Refreshing balances…")
+            .setPriority(androidx.core.app.NotificationCompat.PRIORITY_MIN)
+            .build()
+        return ForegroundInfo(42, n)
+    }
+
     override suspend fun doWork(): Result {
         val repo = MyHubApp.graph.banking
         val manual = inputData.getBoolean(KEY_MANUAL, false)
@@ -51,9 +66,11 @@ class BalanceRefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWo
         }
 
         fun refreshNow(context: Context) {
+            // Expedited = Android starts it right away instead of whenever it suits the scheduler.
             val req = OneTimeWorkRequestBuilder<BalanceRefreshWorker>()
                 .setConstraints(network)
                 .setInputData(workDataOf(KEY_MANUAL to true))
+                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                 .build()
             WorkManager.getInstance(context)
                 .enqueueUniqueWork(ONE_SHOT, ExistingWorkPolicy.KEEP, req)
