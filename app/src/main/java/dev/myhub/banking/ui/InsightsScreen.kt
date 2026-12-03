@@ -69,32 +69,6 @@ fun InsightsScreen(onBack: () -> Unit, vm: InsightsViewModel = viewModel()) {
                 }
             }
 
-            // ---- Monthly spending, stacked by category
-            item {
-                ChartCard("Spending per month", note = "Faded bars: month in progress or only partly downloaded.") {
-                    val colors = ui.chartCategories.associateWith { it.color() }
-                    StackedBarChart(
-                        labels = ui.months.map { InsightsViewModel.shortMonth(it.month) },
-                        stacks = ui.months.map { mb ->
-                            val top = ui.chartCategories.map { c -> colors.getValue(c) to (mb.byCategory[c]?.toFloat() ?: 0f) }
-                            val rest = mb.byCategory.filterKeys { it !in ui.chartCategories }.values
-                                .fold(BigDecimal.ZERO) { a, b -> a + b }.toFloat()
-                            top + (OTHER_GREY to rest)
-                        },
-                        faded = ui.months.map { it.partial },
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Legend(ui.chartCategories.map { it.label to it.color() } + ("Everything else" to OTHER_GREY))
-                    Spacer(Modifier.height(8.dp))
-                    ui.months.reversed().take(3).forEach { mb ->
-                        Row(Modifier.fillMaxWidth()) {
-                            Text(Analytics.monthName(mb.month), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                            Text(formatMoney(mb.spent, ui.currency), style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                }
-            }
-
             // ---- Income vs expenses
             item {
                 ChartCard("Income vs expenses") {

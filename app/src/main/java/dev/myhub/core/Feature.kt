@@ -1,6 +1,7 @@
 package dev.myhub.core
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material.icons.outlined.Savings
@@ -38,6 +39,12 @@ object Features {
             title = "Insights",
             subtitle = "Observations, monthly and yearly charts, trends, biggest expenses",
             icon = Icons.Outlined.Insights,
+        ),
+        Feature(
+            route = "cars",
+            title = "Cars",
+            subtitle = "Insurance, inspection, vignette and other yearly dates",
+            icon = Icons.Outlined.DirectionsCar,
         ),
         // Feature(route = "next-thing", ...)
     )

@@ -26,6 +26,7 @@ import androidx.navigation.compose.rememberNavController
 import dev.myhub.banking.ui.BankingScreen
 import dev.myhub.banking.ui.SpendingScreen
 import dev.myhub.banking.ui.BudgetsScreen
+import dev.myhub.cars.ui.CarsScreen
 import dev.myhub.banking.ui.InsightsScreen
 import dev.myhub.core.Features
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -61,6 +62,9 @@ class MainActivity : ComponentActivity() {
                 }
                 NavHost(nav, startDestination = start) {
                     composable("home") { HomeScreen(nav) }
+                    composable("cars") {
+                        CarsScreen(onBack = { if (!nav.popBackStack()) nav.navigate("home") })
+                    }
                     composable("budgets") {
                         BudgetsScreen(onBack = { if (!nav.popBackStack()) nav.navigate("home") })
                     }

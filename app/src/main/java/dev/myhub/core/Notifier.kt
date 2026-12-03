@@ -23,6 +23,31 @@ object Notifier {
         Build.VERSION.SDK_INT < 33 ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
+    private const val REMINDERS = "car-reminders"
+
+    @SuppressLint("MissingPermission")
+    fun reminder(context: Context, id: Int, title: String, text: String) {
+        if (!canNotify(context)) return
+        val nm = context.getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(REMINDERS) == null) {
+            nm.createNotificationChannel(NotificationChannel(REMINDERS, "Car reminders", NotificationManager.IMPORTANCE_DEFAULT))
+        }
+        val open = PendingIntent.getActivity(
+            context, 1,
+            Intent(context, MainActivity::class.java).putExtra("open", "cars").addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val n = NotificationCompat.Builder(context, REMINDERS)
+            .setSmallIcon(R.drawable.ic_stat_car)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        NotificationManagerCompat.from(context).notify(id, n)
+    }
+
     @SuppressLint("MissingPermission")
     fun budget(context: Context, id: Int, title: String, text: String) {
         if (!canNotify(context)) return

@@ -3,6 +3,8 @@ package dev.myhub
 import android.app.Application
 import dev.myhub.banking.BalanceRefreshWorker
 import dev.myhub.banking.BankingRepository
+import dev.myhub.cars.CarReminderWorker
+import dev.myhub.cars.CarsRepository
 
 /**
  * Tiny manual service locator. When the app grows, swap for Hilt/Koin –
@@ -10,6 +12,7 @@ import dev.myhub.banking.BankingRepository
  */
 class AppGraph(app: Application) {
     val banking = BankingRepository(app)
+    val cars = CarsRepository(app)
 }
 
 class MyHubApp : Application() {
@@ -17,6 +20,7 @@ class MyHubApp : Application() {
         super.onCreate()
         graph = AppGraph(this)
         BalanceRefreshWorker.schedule(this)
+        CarReminderWorker.schedule(this)
     }
 
     companion object {
