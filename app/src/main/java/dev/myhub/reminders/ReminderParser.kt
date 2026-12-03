@@ -53,9 +53,12 @@ object ReminderParser {
     private val AM = Regex("$B(a\\.?\\s?m\\.?|am|сутринта|сутрин|рано сутринта|in the morning|this morning|преди обяд|преди обед)$E")
 
     private val RELATIVE = Regex(
-        "$B(?:in|after|within|след|за)\\s+(?:(half an?|половин)\\s+(hour|час)|$NUM\\s*(minutes?|mins?|min|hours?|hrs?|hr|h|минути|минута|мин|часа|час|ч)" +
+        "$B(?:(?:in|after|within|for|след|за|до)\\s+)?(?:(half an?|половин)\\s+(hour|час)|$NUM\\s*(minutes?|mins?|min|hours?|hrs?|hr|h|минути|минута|мин|часа|час|ч)" +
             "(?:\\s+(?:and|и)\\s+(?:(a half|половина)|$NUM\\s*(minutes?|mins?|min|минути|минута|мин)))?)$E",
     )
+
+    private val PREFIX = Regex("^(in|after|within|for|след|за|до)\\s")
+    private val CLOCK_BEFORE = Regex("(\\d|$B(и|and|в|във|at|по|около|към|half past|quarter past))\\s*$")
 
     private val DAY_AFTER = Regex("$B(the day after tomorrow|day after tomorrow|вдругиден|в другиден)$E")
     private val TOMORROW = Regex("$B(tomorrow|утре)$E")
@@ -69,7 +72,8 @@ object ReminderParser {
     private val AT_HOUR = Regex(
         "$B(?:at|around|by|for|в|във|около|към|по|за)\\s+$NUM(?:\\s*(?:o'?clock|часа|час|ч\\.?))?" +
             "(?:\\s+(?:и|and)\\s+(половина|половин|четвърт|half|a half|quarter|$NUM)(?:\\s*(?:минути|минута|мин|minutes?))?" +
-            "|\\s+без\\s+(четвърт|$NUM)(?:\\s*(?:минути|минута|мин))?)?$E",
+            "|\\s+без\\s+(четвърт|$NUM)(?:\\s*(?:минути|минута|мин))?" +
+            "|\\s+([0-5]\\d)(?:\\s*(?:минути|минута|мин|minutes?))?)?$E",
     )
     private val BARE_HOUR = Regex("$B(\\d{1,2})\\s*(o'?clock|часа|ч\\.?)$E")
 
@@ -93,9 +97,20 @@ object ReminderParser {
         fun take(m: MatchResult) { cut += m.range }
 
         // 1. "in 20 minutes" / "след 2 часа"
-        RELATIVE.find(text)?.takeUnless {
-            // "аларма за 7 часа" means at 7 o'clock; only "за 10 минути" is relative
-            it.value.trimStart().startsWith("за") && it.groupValues[4].let { u -> u.startsWith("ч") || u.isEmpty() }
+        RELATIVE.findAll(text).firstOrNull { m ->
+            val v = m.value.trimStart()
+            val unit = m.groupValues[4]
+            val hoursUnit = unit.startsWith("h") || unit.startsWith("ч")
+            val prefixed = PREFIX.containsMatchIn(v)
+            when {
+                // "аларма за 7 часа" means at 7 o'clock; only "за 10 минути" is relative
+                v.startsWith("за") && (hoursUnit || unit.isEmpty()) -> false
+                prefixed -> true
+                // No "in/for/след": only "10 minutes" counts, and not when it's the minutes of a clock time
+                // ("в 7 и 30 минути", "at 7 30 minutes") or an hour ("в 7 часа").
+                hoursUnit || m.groupValues[1].isNotEmpty() -> false
+                else -> !CLOCK_BEFORE.containsMatchIn(text.substring(0, m.range.first))
+            }
         }?.let { m ->
             take(m)
             val g = m.groupValues
@@ -161,7 +176,9 @@ object ReminderParser {
             take(m); hour = h; explicit24 = h >= 13
             val extra = m.groupValues[2]
             val minus = m.groupValues[4]
+            val spokenMinutes = m.groupValues[6]
             when {
+                spokenMinutes.isNotEmpty() -> minute = spokenMinutes.toInt()
                 extra in setOf("половина", "половин", "half", "a half") -> minute = 30
                 extra in setOf("четвърт", "quarter") -> minute = 15
                 extra.isNotEmpty() -> minute = num(extra)?.coerceIn(0, 59) ?: 0
