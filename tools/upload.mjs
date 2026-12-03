@@ -31,13 +31,30 @@ const latest = all[0];
 const name = latest.pathname.split('/').pop();
 const when = new Date(latest.uploadedAt).toISOString().slice(0, 16).replace('T', ' ');
 const earlier = all.slice(1, KEEP).map((b) => b.pathname.split('/').pop().replace('.apk', '')).join(', ');
+// One-tap "Add to Obtainium" with version extraction preset, so Obtainium compares the real
+// version in the file name (1.112) with the installed one instead of tracking an APK hash.
+const pageUrl = 'https://riratntmh9lbh59b.public.blob.vercel-storage.com/myhub/index.html';
+const obtainiumApp = {
+  id: 'dev.myhub',
+  url: pageUrl,
+  author: 'Kaloyan',
+  name: 'MyHub',
+  preferredApkIndex: 0,
+  additionalSettings: JSON.stringify({
+    versionExtractionRegEx: 'MyHub-([0-9.]+)\\.apk',
+    matchGroupToUse: '1',
+  }),
+  overrideSource: 'HTML',
+};
+const obtainiumLink = 'obtainium://app/' + encodeURIComponent(JSON.stringify(obtainiumApp));
 const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MyHub releases</title>
 <style>body{font:16px/1.5 system-ui,sans-serif;max-width:640px;margin:40px auto;padding:0 16px}small{color:#777}</style>
 </head><body><h1>MyHub</h1>
 <p>Latest: <a href="${latest.url}">${name}</a> <small>${when} UTC</small></p>
-<p><small>Add this page in Obtainium to get updates.${earlier ? ' Previous: ' + earlier + '.' : ''}</small></p>
+<p><a href="${obtainiumLink}">➕ Add to Obtainium</a> <small>(opens Obtainium with the right settings)</small></p>
+<p><small>Or add this page in Obtainium with version regex <code>MyHub-([0-9.]+)\\.apk</code>, match group 1.${earlier ? ' Previous: ' + earlier + '.' : ''}</small></p>
 </body></html>`;
 const page = await put('myhub/index.html', html, {
   access: 'public',
