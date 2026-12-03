@@ -41,7 +41,7 @@ const obtainiumApp = {
   name: 'MyHub',
   preferredApkIndex: 0,
   additionalSettings: JSON.stringify({
-    versionExtractionRegEx: 'MyHub-([0-9.]+)\\.apk',
+    versionExtractionRegEx: 'MyHub-([0-9]+\\.[0-9]+)',
     matchGroupToUse: '1',
   }),
   overrideSource: 'HTML',
@@ -54,7 +54,7 @@ const html = `<!doctype html>
 </head><body><h1>MyHub</h1>
 <p>Latest: <a href="${latest.url}">${name}</a> <small>${when} UTC</small></p>
 <p><a href="${obtainiumLink}">➕ Add to Obtainium</a> <small>(opens Obtainium with the right settings)</small></p>
-<p><small>Or add this page in Obtainium with version regex <code>MyHub-([0-9.]+)\\.apk</code>, match group 1.${earlier ? ' Previous: ' + earlier + '.' : ''}</small></p>
+<p><small>Or add this page in Obtainium with version regex <code>MyHub-([0-9]+\\.[0-9]+)</code>, match group 1.${earlier ? ' Previous: ' + earlier + '.' : ''}</small></p>
 </body></html>`;
 const page = await put('myhub/index.html', html, {
   access: 'public',
