@@ -75,16 +75,19 @@ object ReminderParser {
             "|\\s+без\\s+(четвърт|$NUM)(?:\\s*(?:минути|минута|мин))?" +
             "|\\s+([0-5]\\d)(?:\\s*(?:минути|минута|мин|minutes?))?)?$E",
     )
+    /** "1150" / "730" as speech sometimes writes 11:50 / 7:30 */
+    private val HHMM = Regex("$B(?:at|for|в|във|за|около|към|по)\\s+(\\d{1,2})(\\d{2})$E")
     private val BARE_HOUR = Regex("$B(\\d{1,2})\\s*(o'?clock|часа|ч\\.?)$E")
 
     private val FILLER = listOf(
         "please", "hey google", "ok google", "моля",
         "remind me to", "remind me that", "remind me about", "remind me", "set a reminder for", "set a reminder to",
         "set a reminder", "set an alarm for", "set an alarm", "set alarm for", "set alarm", "wake me up", "wake me",
+        "set it for", "set one for", "set it", "set one", "set me", "set", "put", "make",
         "alarm for", "reminder to", "reminder for", "an alarm", "alarm", "reminder", "a reminder",
         "напомни ми да", "напомни ми за", "напомни ми че", "напомни ми", "напомни да", "напомни",
         "сложи аларма за", "сложи аларма", "сложи ми аларма за", "сложи ми аларма", "навий аларма за", "навий аларма",
-        "навий ми аларма", "събуди ме", "напомняне за", "напомняне да", "напомняне", "аларма за", "аларма",
+        "навий ми аларма", "събуди ме", "сложи ми", "сложи я", "сложи", "пусни ми", "пусни", "навий ми", "навий", "напомняне за", "напомняне да", "напомняне", "аларма за", "аларма",
     ).sortedByDescending { it.length }
 
     fun parse(raw: String, now: LocalDateTime = LocalDateTime.now()): ParsedReminder? {
@@ -167,8 +170,12 @@ object ReminderParser {
             if (h in 0..23 && mi in 0..59) {
                 take(m); hour = h; minute = mi; explicit24 = h >= 13 || m.groupValues[1].startsWith("0")
                 // also swallow a leading "at"/"в"
-                Regex("$B(at|в|във|около|към|по|for)\\s*$").find(text.substring(0, m.range.first))?.let { take(it) }
+                Regex("$B(at|в|във|около|към|по|for|за)\\s*$").find(text.substring(0, m.range.first))?.let { take(it) }
             }
+        }
+        if (hour == null) HHMM.find(text)?.let { m ->
+            val h = m.groupValues[1].toInt(); val mi = m.groupValues[2].toInt()
+            if (h in 0..23 && mi in 0..59) { take(m); hour = h; minute = mi; explicit24 = h >= 13 }
         }
         if (hour == null) AT_HOUR.find(text)?.let { m ->
             val h = num(m.groupValues[1]) ?: return@let
