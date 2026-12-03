@@ -2,4 +2,6 @@
     <string name="app_name">MyHub</string>
     <string name="widget_name">Bank balance</string>
     <string name="widget_description">Shows your bank balance from Enable Banking</string>
+    <string name="voice_widget_name">Voice reminder</string>
+    <string name="voice_widget_description">Tap and say e.g. "remind me at 7 to call mom"</string>
 </resources>

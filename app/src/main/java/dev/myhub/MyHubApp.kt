@@ -5,6 +5,7 @@ import dev.myhub.banking.BalanceRefreshWorker
 import dev.myhub.banking.BankingRepository
 import dev.myhub.cars.CarReminderWorker
 import dev.myhub.cars.CarsRepository
+import dev.myhub.reminders.RemindersRepository
 
 /**
  * Tiny manual service locator. When the app grows, swap for Hilt/Koin –
@@ -13,6 +14,7 @@ import dev.myhub.cars.CarsRepository
 class AppGraph(app: Application) {
     val banking = BankingRepository(app)
     val cars = CarsRepository(app)
+    val reminders = RemindersRepository(app)
 }
 
 class MyHubApp : Application() {

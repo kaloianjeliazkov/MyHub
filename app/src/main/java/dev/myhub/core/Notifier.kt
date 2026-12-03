@@ -24,6 +24,36 @@ object Notifier {
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
     private const val REMINDERS = "car-reminders"
+    private const val VOICE = "voice-reminders"
+
+    /** A reminder set by voice, ringing now. */
+    @SuppressLint("MissingPermission")
+    fun alarmReminder(context: Context, id: Int, label: String) {
+        if (!canNotify(context)) return
+        val nm = context.getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(VOICE) == null) {
+            nm.createNotificationChannel(NotificationChannel(VOICE, "Voice reminders", NotificationManager.IMPORTANCE_HIGH).apply {
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 400, 200, 400, 200, 400)
+            })
+        }
+        val open = PendingIntent.getActivity(
+            context, 3,
+            Intent(context, MainActivity::class.java).putExtra("open", "reminders").addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val n = NotificationCompat.Builder(context, VOICE)
+            .setSmallIcon(R.drawable.ic_mic)
+            .setContentTitle(label.ifBlank { "Reminder" })
+            .setContentText("MyHub reminder")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        NotificationManagerCompat.from(context).notify(id, n)
+    }
 
     @SuppressLint("MissingPermission")
     fun reminder(context: Context, id: Int, title: String, text: String) {

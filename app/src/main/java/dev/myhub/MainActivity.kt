@@ -27,6 +27,7 @@ import dev.myhub.banking.ui.BankingScreen
 import dev.myhub.banking.ui.SpendingScreen
 import dev.myhub.banking.ui.BudgetsScreen
 import dev.myhub.cars.ui.CarsScreen
+import dev.myhub.reminders.RemindersScreen
 import dev.myhub.banking.ui.InsightsScreen
 import dev.myhub.core.Features
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -62,6 +63,9 @@ class MainActivity : ComponentActivity() {
                 }
                 NavHost(nav, startDestination = start) {
                     composable("home") { HomeScreen(nav) }
+                    composable("reminders") {
+                        RemindersScreen(onBack = { if (!nav.popBackStack()) nav.navigate("home") })
+                    }
                     composable("cars") {
                         CarsScreen(onBack = { if (!nav.popBackStack()) nav.navigate("home") })
                     }
