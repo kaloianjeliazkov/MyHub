@@ -42,11 +42,14 @@ data class RemindersState(
     val items: List<Reminder> = emptyList(),
     /** Speech language: null = phone default, else e.g. "bg-BG", "en-US" */
     val voiceLang: String? = null,
-    /** Always use a MyHub notification instead of a Clock alarm */
-    val preferNotification: Boolean = false,
+    /** Put alarms within 24 h into the phone's Clock app instead of ringing in MyHub */
+    val useClockApp: Boolean = false,
+    /** Alarm tone (content:// uri); null = phone's default alarm sound */
+    val toneUri: String? = null,
+    val toneName: String? = null,
 )
 
-enum class SetResult { CLOCK_ALARM, NOTIFICATION }
+enum class SetResult { CLOCK_ALARM, MYHUB_ALARM }
 
 private val Context.remindersStore by preferencesDataStore(name = "reminders")
 private val RJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -63,23 +66,31 @@ class RemindersRepository(private val context: Context) {
     }
 
     suspend fun setVoiceLang(lang: String?) = update { it.copy(voiceLang = lang) }
-    suspend fun setPreferNotification(v: Boolean) = update { it.copy(preferNotification = v) }
+    suspend fun setUseClockApp(v: Boolean) = update { it.copy(useClockApp = v) }
+    suspend fun setTone(uri: String?, name: String?) = update { it.copy(toneUri = uri, toneName = name) }
+
+    /** Ring again in [minutes]. */
+    suspend fun snooze(label: String, minutes: Int) {
+        val ms = System.currentTimeMillis() + minutes * 60_000L
+        val at = LocalDateTime.ofInstant(Instant.ofEpochMilli(ms), ZoneId.systemDefault())
+        schedule(ParsedReminder(at, label), forceMyHub = true, exactMillis = ms)
+    }
 
     /**
-     * Within the next 24 h → a real alarm in the phone's Clock app (rings even on silent).
-     * Further away (Clock alarms can't hold a date) → an exact MyHub reminder notification.
+     * Default: MyHub rings itself (full-screen alarm, alarm volume, until stopped).
+     * Optional setting: within 24 h put it into the phone's Clock app instead.
      */
-    suspend fun schedule(p: ParsedReminder): SetResult {
-        val atMillis = p.at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    suspend fun schedule(p: ParsedReminder, forceMyHub: Boolean = false, exactMillis: Long? = null): SetResult {
+        val atMillis = exactMillis ?: p.at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         val within24h = Duration.between(LocalDateTime.now(), p.at) < Duration.ofHours(23).plusMinutes(59)
         val id = (atMillis / 1000 % Int.MAX_VALUE).toInt() xor p.label.hashCode()
-        val useClock = within24h && !current().preferNotification && setClockAlarm(p)
+        val useClock = !forceMyHub && within24h && current().useClockApp && setClockAlarm(p)
         if (!useClock) setExact(id, atMillis, p.label)
         update { s ->
             val now = System.currentTimeMillis()
             s.copy(items = (s.items.filter { it.atMillis > now - 60_000 } + Reminder(id, atMillis, p.label, useClock)).sortedBy { it.atMillis })
         }
-        return if (useClock) SetResult.CLOCK_ALARM else SetResult.NOTIFICATION
+        return if (useClock) SetResult.CLOCK_ALARM else SetResult.MYHUB_ALARM
     }
 
     private fun setClockAlarm(p: ParsedReminder): Boolean {
@@ -126,7 +137,7 @@ class RemindersRepository(private val context: Context) {
         val now = System.currentTimeMillis()
         current().items.filter { !it.inClock }.forEach { r ->
             if (r.atMillis > now) setExact(r.id, r.atMillis, r.label)
-            else { Notifier.alarmReminder(context, r.id, r.label); fired(r.id) }
+            else { Notifier.alarmReminder(context, r.id, r.label.ifBlank { "Alarm" } + " (missed while phone was off)"); fired(r.id) }
         }
     }
 }
@@ -135,9 +146,16 @@ class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val pending = goAsync()
         val id = intent.getIntExtra("id", 0)
-        Notifier.alarmReminder(context, id, intent.getStringExtra("label").orEmpty())
+        val label = intent.getStringExtra("label").orEmpty()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            try { MyHubApp.graph.reminders.fired(id) } finally { pending.finish() }
+            try {
+                val repo = MyHubApp.graph.reminders
+                val tone = runCatching { repo.current().toneUri }.getOrNull()
+                // Exact alarms are allowed to start a foreground service from the background.
+                runCatching { AlarmService.start(context, id, label, tone) }
+                    .onFailure { Notifier.alarmReminder(context, id, label) }
+                repo.fired(id)
+            } finally { pending.finish() }
         }
     }
 }

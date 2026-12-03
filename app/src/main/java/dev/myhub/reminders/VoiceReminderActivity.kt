@@ -87,7 +87,7 @@ class VoiceReminderActivity : ComponentActivity() {
                         }
                         lifecycleScope.launch {
                             val how = repo.schedule(p)
-                            done = describe(p) + if (how == SetResult.CLOCK_ALARM) "\nAlarm added to your Clock app." else "\nMyHub will notify you."
+                            done = describe(p) + if (how == SetResult.CLOCK_ALARM) "\nAlarm added to your Clock app." else "\nMyHub will ring."
                         }
                     },
                 )
