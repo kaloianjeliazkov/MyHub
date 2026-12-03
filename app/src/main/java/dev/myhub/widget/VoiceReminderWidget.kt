@@ -25,8 +25,8 @@ class VoiceReminderWidget : GlanceAppWidget() {
                 Column(
                     modifier = GlanceModifier
                         .fillMaxSize()
-                        .background(GlanceTheme.colors.primaryContainer)
-                        .cornerRadius(24.dp)
+                        .background(GlanceTheme.colors.widgetBackground)
+                        .cornerRadius(20.dp)
                         .clickable(actionStartActivity<VoiceReminderActivity>()),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalAlignment = Alignment.CenterVertically,
@@ -34,13 +34,13 @@ class VoiceReminderWidget : GlanceAppWidget() {
                     Image(
                         provider = ImageProvider(R.drawable.ic_mic),
                         contentDescription = "Set a reminder by voice",
-                        colorFilter = ColorFilter.tint(GlanceTheme.colors.onPrimaryContainer),
+                        colorFilter = ColorFilter.tint(GlanceTheme.colors.primary),
                         modifier = GlanceModifier.size(if (size.height < 70.dp) 24.dp else 32.dp),
                     )
                     if (size.height >= 70.dp) {
                         Text(
                             "Remind me",
-                            style = TextStyle(color = GlanceTheme.colors.onPrimaryContainer, fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                            style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium),
                         )
                     }
                 }
