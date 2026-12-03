@@ -75,6 +75,12 @@ class CarsRepository(private val context: Context) {
         context.carsStore.edit { it[key] = CarsJson.encodeToString(CarsState.serializer(), transform(decode(it[key]))) }
     }
 
+    suspend fun exportRaw(): String = CarsJson.encodeToString(CarsState.serializer(), current())
+    suspend fun importRaw(raw: String) {
+        val restored = CarsJson.decodeFromString(CarsState.serializer(), raw)
+        context.carsStore.edit { it[key] = CarsJson.encodeToString(CarsState.serializer(), restored) }
+    }
+
     private fun CarsState.mapCar(carId: String, f: (Car) -> Car) = copy(cars = cars.map { if (it.id == carId) f(it) else it })
 
     suspend fun saveCar(car: Car) = update { s ->

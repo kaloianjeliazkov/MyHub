@@ -58,6 +58,19 @@ class BankingRepository(private val context: Context) {
         BalanceWidget.refreshAll(context)
     }
 
+    // ---------- backup ----------
+
+    /** Settings + connections + names, categories, budgets… (never the private key, which stays in the Keystore). */
+    suspend fun exportState(): String =
+        EbJson.encodeToString(current().copy(pendingAuthState = null, pendingBank = null))
+
+    suspend fun importState(raw: String) {
+        val restored = EbJson.decodeFromString<BankingState>(raw).migrated()
+            .copy(pendingAuthState = null, pendingBank = null, widgetRefreshStartedAt = null, widgetTickUntil = null)
+        context.bankingStore.edit { it[stateKey] = EbJson.encodeToString(restored) }
+        BalanceWidget.refreshAll(context)
+    }
+
     private suspend fun api(): EnableBankingApi {
         val s = current()
         require(s.appId.isNotBlank()) { "Set your Enable Banking application ID first" }

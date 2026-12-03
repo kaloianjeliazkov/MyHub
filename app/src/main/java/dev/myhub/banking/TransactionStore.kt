@@ -44,4 +44,14 @@ class TransactionStore(context: Context) {
         withContext(Dispatchers.IO) { file.writeText(EbJson.encodeToString(serializer, merged)) }
         _all.value = merged
     }
+
+    /** Everything, for backups. */
+    suspend fun exportAll(): List<StoredTx> = load()
+
+    /** Replace everything (restore from backup). */
+    suspend fun importAll(list: List<StoredTx>) = lock.withLock {
+        val sorted = list.distinctBy { it.id }.sortedByDescending { it.date }
+        withContext(Dispatchers.IO) { file.writeText(EbJson.encodeToString(serializer, sorted)) }
+        _all.value = sorted
+    }
 }

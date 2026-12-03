@@ -130,6 +130,25 @@ class RemindersRepository(private val context: Context) {
         update { s -> s.copy(items = s.items.filterNot { it.id == r.id }) }
     }
 
+    suspend fun exportRaw(): String = RJson.encodeToString(RemindersState.serializer(), current())
+
+    /** Restore: cancel this phone's pending MyHub alarms, take the backup's, schedule the future ones. */
+    suspend fun importRaw(raw: String) {
+        val restored = RJson.decodeFromString(RemindersState.serializer(), raw)
+        val am = context.getSystemService(AlarmManager::class.java)
+        current().items.filter { !it.inClock }.forEach { am.cancel(pending(it.id, it.label)) }
+        val now = System.currentTimeMillis()
+        // Clock-app alarms can't be recreated reliably, and past ones are irrelevant
+        val keep = restored.copy(items = restored.items.filter { !it.inClock && it.atMillis > now })
+        // The chosen tone may not exist on a new phone
+        val toneOk = keep.toneUri == null || runCatching {
+            context.contentResolver.openAssetFileDescriptor(android.net.Uri.parse(keep.toneUri), "r")?.close(); true
+        }.getOrDefault(false)
+        val final = if (toneOk) keep else keep.copy(toneUri = null, toneName = null)
+        context.remindersStore.edit { it[key] = RJson.encodeToString(RemindersState.serializer(), final) }
+        rescheduleAll()
+    }
+
     suspend fun fired(id: Int) = update { s -> s.copy(items = s.items.filterNot { it.id == id }) }
 
     /** AlarmManager forgets everything on reboot — put MyHub reminders back. */

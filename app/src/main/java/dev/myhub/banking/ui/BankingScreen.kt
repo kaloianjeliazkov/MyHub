@@ -6,6 +6,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.Alarm
+import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.ui.graphics.Color
@@ -40,7 +41,7 @@ import dev.myhub.banking.formatTime
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** Settings sub-pages. */
-enum class SettingsPage(val title: String) { BANKS("Banks"), WIDGET("Balance widget"), REMINDERS("Reminders & alarms"), SETUP("Enable Banking setup") }
+enum class SettingsPage(val title: String) { BANKS("Banks"), WIDGET("Balance widget"), REMINDERS("Reminders & alarms"), BACKUP("Backup & restore"), SETUP("Enable Banking setup") }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -137,6 +138,8 @@ fun BankingScreen(
                     item { ReminderSettings() }
                 }
 
+                SettingsPage.BACKUP -> item { dev.myhub.core.BackupSection() }
+
                 SettingsPage.SETUP -> item { SettingsCard(state, vm) }
             }
         }
@@ -158,6 +161,11 @@ private fun SettingsMenu(state: BankingState, hasKey: Boolean, open: (SettingsPa
             val upcoming = reminders.items.count { it.atMillis > System.currentTimeMillis() }
             MenuRow(Icons.Outlined.Alarm, "Reminders & alarms",
                 (if (upcoming > 0) "$upcoming upcoming · " else "Speak or type a reminder · ") + "sound: ${reminders.toneName ?: "default"}") { open(SettingsPage.REMINDERS) }
+            HorizontalDivider()
+            val backup by dev.myhub.MyHubApp.graph.backup.settings.collectAsStateWithLifecycle(dev.myhub.core.BackupSettings())
+            MenuRow(Icons.Outlined.Backup, "Backup & restore",
+                (backup.lastBackupAt?.let { "Last backup ${formatTime(it)}" } ?: "No backup yet") +
+                    if (backup.folderUri != null) " · weekly auto" else "") { open(SettingsPage.BACKUP) }
             HorizontalDivider()
             MenuRow(Icons.Outlined.Key, "Enable Banking setup",
                 if (state.appId.isNotBlank() && hasKey) "App ID and key ✓" else "Needs setup") { open(SettingsPage.SETUP) }
