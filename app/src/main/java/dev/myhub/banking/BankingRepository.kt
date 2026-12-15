@@ -256,12 +256,21 @@ class BankingRepository(private val context: Context) {
      * current month is re-fetched (pending items change). History older than that is kept.
      * Background syncs are throttled to roughly twice a day to stay under PSD2 limits.
      */
-    suspend fun syncTransactions(force: Boolean = false, extendedSession: String? = null): Boolean = txLock.withLock {
+    /**
+     * @param force sync now (manual refresh in the app)
+     * @param minAgeMs skip if the last sync is younger than this (background: 11 h; widget button: 10 min,
+     *   so repeated taps don't use up the bank's daily request limit)
+     */
+    suspend fun syncTransactions(
+        force: Boolean = false,
+        extendedSession: String? = null,
+        minAgeMs: Long = 11 * 3600_000L,
+    ): Boolean = txLock.withLock {
         val s = current()
         if (!s.isConnected) return false
         val now = System.currentTimeMillis()
         val fullResync = s.txSchema < TX_SCHEMA
-        if (!force && !fullResync && s.lastTxSync != null && now - s.lastTxSync < 11 * 3600_000L) return true
+        if (!force && !fullResync && s.lastTxSync != null && now - s.lastTxSync < minAgeMs) return true
         val api = try { api() } catch (e: Exception) { return false }
 
         val historyUpdates = java.util.concurrent.ConcurrentHashMap<String, String>()

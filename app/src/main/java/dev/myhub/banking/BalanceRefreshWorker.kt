@@ -33,7 +33,8 @@ class BalanceRefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWo
         val repo = MyHubApp.graph.banking
         val manual = inputData.getBoolean(KEY_MANUAL, false)
         val ok = runCatching { repo.refreshBalances() }.getOrDefault(false)
-        runCatching { repo.syncTransactions(force = false) }
+        // Widget button: also fetch new transactions, so Spending / Budgets / Insights in the app are up to date.
+        runCatching { if (manual) repo.syncTransactions(minAgeMs = 10 * 60_000L) else repo.syncTransactions() }
         if (manual) {
             // Widget button: swap the spinner for a green tick for a few seconds, then back to normal.
             repo.update {
