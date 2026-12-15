@@ -9,7 +9,7 @@ N=$(( $(cat $KEYS/build-number 2>/dev/null || echo 0) + 1 ))
 export MYHUB_BUILD=$N MYHUB_KEYSTORE=$KEYS/myhub.jks MYHUB_KEY_ALIAS=myhub MYHUB_KEY_PASSWORD="$(cat $KEYS/password)"
 ./ci-build.sh
 APK=app/build/outputs/apk/debug/app-debug.apk
-/vercel/android-sdk/build-tools/34.0.0/apksigner verify --print-certs "$APK" | head -2
+"$(ls -d /vercel/android-sdk/build-tools/*/ | sort -V | tail -1)apksigner" verify --print-certs "$APK" | head -2
 if [ ! -d /vercel/tools/node_modules/@vercel/blob ]; then
   mkdir -p /vercel/tools && (cd /vercel/tools && npm init -y >/dev/null && npm install --silent @vercel/blob >/dev/null)
 fi
