@@ -44,7 +44,8 @@ class BalanceRefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWo
                 repo.update { it.copy(widgetTickUntil = null) }
             }
         }
-        return Result.success()
+        // Background run failed (usually the network dropped): try again soon instead of waiting 6 hours.
+        return if (!ok && !manual && runAttemptCount < 3) Result.retry() else Result.success()
     }
 
     companion object {

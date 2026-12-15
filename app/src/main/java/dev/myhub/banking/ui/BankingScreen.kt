@@ -112,6 +112,16 @@ fun BankingScreen(
                 null -> item { SettingsMenu(state, vm.hasKey) { page = it } }
 
                 SettingsPage.BANKS -> {
+                    // Temporary problems (network drop, bank hiccup): just a note — it clears on the next good refresh.
+                    state.lastError?.takeIf { state.connections.none { it.lastError != null } }?.let { msg ->
+                        item {
+                            Text(
+                                "Last refresh: $msg",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                     items(state.connections, key = { it.sessionId }) { conn -> ConnectionCard(conn, state, vm) }
                     if (state.appId.isNotBlank() && vm.hasKey) {
                         item { ConnectCard(state, vm) }

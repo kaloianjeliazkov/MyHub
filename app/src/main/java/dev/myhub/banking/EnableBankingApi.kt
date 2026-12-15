@@ -57,7 +57,20 @@ class EnableBankingApi(
         val url = "$base$path".toHttpUrl().newBuilder().apply {
             query.forEach { (k, v) -> addQueryParameter(k, v) }
         }.build()
-        return call(Request.Builder().url(url).get())
+        // Reads are safe to repeat: ride out short network drops ("Software caused connection abort",
+        // timeouts when the phone switches Wi-Fi ↔ mobile or wakes from sleep) and brief bank hiccups.
+        var attempt = 0
+        while (true) {
+            try {
+                return call(Request.Builder().url(url).get())
+            } catch (e: Exception) {
+                val transient = e is java.io.IOException ||
+                    (e is EnableBankingException && e.code in setOf(500, 502, 503, 504))
+                if (!transient || attempt >= 2) throw e
+                kotlinx.coroutines.delay(if (attempt == 0) 1_500L else 4_000L)
+                attempt++
+            }
+        }
     }
 
     private suspend fun post(path: String, body: String): String =
@@ -80,6 +93,7 @@ class EnableBankingApi(
             OkHttpClient.Builder()
                 .connectTimeout(20, TimeUnit.SECONDS)
                 .readTimeout(60, TimeUnit.SECONDS) // some banks are slow
+            .retryOnConnectionFailure(true)
                 .build()
         }
     }

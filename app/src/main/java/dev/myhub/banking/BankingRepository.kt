@@ -225,7 +225,7 @@ class BankingRepository(private val context: Context) {
                         Triple(conn.sessionId, b?.let { StoredBalance(acc.uid, it.balanceAmount.amount, it.balanceAmount.currency, it.balanceType) }, null as String?)
                     } catch (e: Exception) {
                         // keep the last known value for this account
-                        Triple(conn.sessionId, s.balances.firstOrNull { it.uid == acc.uid }, friendly(e))
+                        Triple(conn.sessionId, s.balances.firstOrNull { it.uid == acc.uid }, friendly(e) + if (sessionEnded(e)) SESSION_ENDED else "")
                     }
                 }
             }.awaitAll()
@@ -233,11 +233,15 @@ class BankingRepository(private val context: Context) {
         val fresh = results.mapNotNull { it.second }
         val errors = mutableMapOf<String, String>() // sessionId -> first error
         results.forEach { (sid, _, err) -> if (err != null) errors.putIfAbsent(sid, err) }
-        val firstError = errors.values.firstOrNull()
+        val firstError = errors.values.firstOrNull()?.removeSuffix(SESSION_ENDED)
         update {
             it.copy(
                 balances = fresh,
-                connections = it.connections.map { c -> c.copy(lastError = errors[c.sessionId]) },
+                // Only a connection the bank really ended gets an error (and the Reconnect button);
+                // network drops just show as a temporary note and clear on the next refresh.
+                connections = it.connections.map { c ->
+                    c.copy(lastError = errors[c.sessionId]?.takeIf { e -> e.endsWith(SESSION_ENDED) }?.removeSuffix(SESSION_ENDED))
+                },
                 lastUpdated = if (firstError == null) System.currentTimeMillis() else it.lastUpdated,
                 lastError = firstError,
             )
@@ -472,7 +476,14 @@ class BankingRepository(private val context: Context) {
         }
     }
 
+    /** The bank closed/expired the session: only a new login fixes it. */
+    private fun sessionEnded(e: Exception): Boolean =
+        e is EnableBankingException && (e.code == 401 || e.code == 403) &&
+            listOf("expired", "revoked", "closed", "invalid_session").any { e.message.orEmpty().contains(it, true) }
+
     private fun friendly(e: Exception): String = when {
+        e is java.io.IOException ->
+            "Couldn't reach the bank (the connection dropped). It will try again on the next refresh — no need to reconnect."
         e is EnableBankingException && (e.code == 401 || e.code == 403) -> {
             val detail = e.message.orEmpty().substringAfter(": ", "").take(200)
             if (listOf("expired", "revoked", "closed", "invalid_session").any { detail.contains(it, true) })
@@ -487,6 +498,7 @@ class BankingRepository(private val context: Context) {
     companion object {
         /** 3: transaction IDs include content (entries sharing a reference were merged before). */
         private const val TX_SCHEMA = 3
+        private const val SESSION_ENDED = "\u0000ended"
         private val EB_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSSSSxxx")
     }
 }
